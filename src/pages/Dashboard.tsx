@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Plus, Trash2, Radio, ListMusic, LogOut, Copy, Check, Activity, X, Loader2, Music2 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
-import { supabase, MAX_ROOMS } from '@/lib/supabase';
+import { supabase, MAX_ROOMS, buildStreamUrl } from '@/lib/supabase';
 import type { BotRoom, PlaylistTrack, ActivityEntry } from '@/lib/types';
 import { EmptyState, Spinner, VellixMark, timeAgo } from '@/components/ui';
 
@@ -29,7 +29,17 @@ export default function Dashboard() {
       supabase.from('bot_rooms').select('*').eq('buyer_id', user.id).order('created_at'),
       supabase.from('activity_log').select('*').eq('buyer_id', user.id).order('created_at', { ascending: false }).limit(30),
     ]);
-    if (!roomsRes.error) setRooms((roomsRes.data as BotRoom[]) ?? []);
+    if (!roomsRes.error) {
+      const fetched = (roomsRes.data as BotRoom[]) ?? [];
+      setRooms(fetched);
+      // Perbaiki link stream lama yang formatnya masih salah.
+      for (const room of fetched) {
+        const fixed = buildStreamUrl(room.imvu_room_id);
+        if (room.stream_url !== fixed) {
+          await supabase.from('bot_rooms').update({ stream_url: fixed }).eq('id', room.id);
+        }
+      }
+    }
     if (!activityRes.error) setActivity((activityRes.data as ActivityEntry[]) ?? []);
     setLoading(false);
   }, [user]);
@@ -67,7 +77,7 @@ export default function Dashboard() {
       buyer_id: user!.id,
       label: label || `room${rooms.length + 1}`,
       imvu_room_id: roomId,
-      stream_url: `https://stream.vellixao.my.id/stream/${label || `room${rooms.length + 1}`}.mp3`,
+      stream_url: buildStreamUrl(roomId),
     });
     if (err) {
       setAdding(false);
@@ -146,8 +156,7 @@ export default function Dashboard() {
   };
 
   const copyStream = async (room: BotRoom) => {
-    if (!room.stream_url) return;
-    await navigator.clipboard.writeText(room.stream_url);
+    await navigator.clipboard.writeText(buildStreamUrl(room.imvu_room_id));
     setCopied(room.id);
     setTimeout(() => setCopied(null), 1500);
   };
