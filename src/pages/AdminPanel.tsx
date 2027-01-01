@@ -1,0 +1,207 @@
+import { useEffect, useState, useCallback } from 'react';
+import { ShieldCheck, XCircle, Clock, Loader2, Activity, Users, Search } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/lib/auth';
+import type { AdminBuyerRow, AdminActivityRow } from '@/lib/types';
+import { Spinner, StatusBadge, VellixMark, timeAgo } from '@/components/ui';
+
+export default function AdminPanel() {
+  const { user, signOut } = useAuth();
+  const [rows, setRows] = useState<AdminBuyerRow[]>([]);
+  const [activity, setActivity] = useState<AdminActivityRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [denied, setDenied] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [search, setSearch] = useState('');
+
+  const load = useCallback(async () => {
+    const [buyersRes, activityRes] = await Promise.all([
+      supabase.rpc('admin_list_buyers'),
+      supabase.rpc('admin_all_activity', { p_limit: 80 }),
+    ]);
+    if (buyersRes.error) {
+      if (buyersRes.error.code === '42501' || /permission denied/i.test(buyersRes.error.message)) setDenied(true);
+    } else {
+      setRows((buyersRes.data as AdminBuyerRow[]) ?? []);
+    }
+    if (!activityRes.error) setActivity((activityRes.data as AdminActivityRow[]) ?? []);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const poll = setInterval(load, 20000);
+    return () => clearInterval(poll);
+  }, [load]);
+
+  const setStatus = async (row: AdminBuyerRow, status: 'approved' | 'rejected') => {
+    let reason: string | null = null;
+    if (status === 'rejected') {
+      reason = window.prompt('Alasan penolakan (kosongkan jika tanpa alasan):');
+      if (reason === null) return;
+    }
+    setBusyId(row.id);
+    const { error } = await supabase.rpc('admin_update_buyer_status', {
+      p_buyer_id: row.id,
+      p_status: status,
+      p_reason: reason,
+    });
+    if (error) window.alert('Gagal memperbarui status: ' + error.message);
+    setBusyId(null);
+    load();
+  };
+
+  if (loading) return <div className="min-h-screen flex items-center justify-center" style={{ background: 'var(--bg)' }}><Spinner label="Memeriksa akses..." /></div>;
+
+  if (denied || !user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center px-5" style={{ background: 'var(--bg)' }}>
+        <div className="card p-8 max-w-sm w-full text-center rise">
+          <p className="font-display font-bold text-lg mb-2">404</p>
+          <p className="text-[13.5px]" style={{ color: 'var(--ink-dim)' }}>
+            Halaman tidak ditemukan atau kamu tidak punya akses ke sini.
+          </p>
+          {!user && (
+            <button
+              onClick={async () => {
+                await supabase.auth.signInWithOAuth({
+                  provider: 'google',
+                  options: { redirectTo: `${window.location.origin}/adm` },
+                });
+              }}
+              className="mt-6 text-[11px] hover:underline"
+              style={{ color: 'var(--ink-faint)' }}
+            >
+              masuk
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const filtered = rows.filter((r) => {
+    if (filter !== 'all' && r.status !== filter) return false;
+    if (search) {
+      const q = search.toLowerCase();
+      return r.email.toLowerCase().includes(q) || (r.imvu_id ?? '').toLowerCase().includes(q);
+    }
+    return true;
+  });
+  const pendingCount = rows.filter((r) => r.status === 'pending').length;
+
+  return (
+    <div className="min-h-screen" style={{ background: 'var(--bg)' }}>
+      <header className="sticky top-0 z-40" style={{ background: 'rgba(11,14,19,0.9)', backdropFilter: 'blur(12px)', borderBottom: '1px solid var(--line)' }}>
+        <div className="max-w-6xl mx-auto px-5 h-14 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <VellixMark size={22} />
+            <span className="font-display font-semibold text-sm tracking-wide">Control</span>
+            {pendingCount > 0 && (
+              <span className="badge ml-2" style={{ background: 'rgba(224,168,58,0.14)', color: '#e0a83a' }}>
+                <Clock size={12} /> {pendingCount} menunggu
+              </span>
+            )}
+          </div>
+          <button onClick={signOut} className="text-[12.5px] hover:underline" style={{ color: 'var(--ink-faint)' }}>Keluar</button>
+        </div>
+      </header>
+
+      <main className="max-w-6xl mx-auto px-5 py-7">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2">
+            <div className="flex flex-wrap items-center gap-2 mb-4">
+              {(['all', 'pending', 'approved', 'rejected'] as const).map((f) => (
+                <button
+                  key={f}
+                  onClick={() => setFilter(f)}
+                  className="btn-ghost px-3 py-1.5 text-[12.5px] capitalize"
+                  style={filter === f ? { borderColor: 'var(--accent-dim)', color: '#2dd4a7' } : { color: 'var(--ink-dim)' }}
+                >
+                  {f === 'all' ? 'Semua' : f}
+                </button>
+              ))}
+              <div className="relative ml-auto">
+                <Search size={14} style={{ color: 'var(--ink-faint)', position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }} />
+                <input
+                  className="input pl-8 pr-3 py-1.5 text-[13px] w-44"
+                  placeholder="Cari email / ID"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+            </div>
+
+            {filtered.length === 0 ? (
+              <div className="card p-8 text-center">
+                <Users size={20} style={{ color: 'var(--ink-faint)', margin: '0 auto 8px' }} />
+                <p className="text-[13.5px]" style={{ color: 'var(--ink-dim)' }}>Tidak ada buyer yang cocok.</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filtered.map((r) => (
+                  <div key={r.id} className="card p-4 rise">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 mb-1 flex-wrap">
+                          <span className="font-display font-semibold text-[14.5px]">{r.display_name || r.email}</span>
+                          <StatusBadge status={r.status} />
+                        </div>
+                        <p className="text-[12.5px] font-mono-ui truncate" style={{ color: 'var(--ink-faint)' }}>
+                          {r.email} • ID IMVU: {r.imvu_id ?? '—'} • {r.room_count}/{r.max_rooms} room
+                        </p>
+                        {r.status === 'rejected' && r.rejected_reason && (
+                          <p className="text-[12.5px] mt-1" style={{ color: '#e05a5a' }}>Alasan: {r.rejected_reason}</p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {busyId === r.id ? (
+                          <Loader2 size={16} className="animate-spin" style={{ color: 'var(--ink-faint)' }} />
+                        ) : (
+                          <>
+                            {r.status !== 'approved' && (
+                              <button onClick={() => setStatus(r, 'approved')} className="btn-primary px-3 py-1.5 text-[12.5px] flex items-center gap-1.5">
+                                <ShieldCheck size={13} /> Setujui
+                              </button>
+                            )}
+                            {r.status !== 'rejected' && (
+                              <button onClick={() => setStatus(r, 'rejected')} className="btn-ghost px-3 py-1.5 text-[12.5px] flex items-center gap-1.5" style={{ color: '#e05a5a' }}>
+                                <XCircle size={13} /> Tolak
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <aside>
+            <h2 className="font-display font-semibold text-sm flex items-center gap-2 mb-4">
+              <Activity size={16} color="#2dd4a7" /> Aktivitas semua buyer
+            </h2>
+            {activity.length === 0 ? (
+              <p className="text-[13px]" style={{ color: 'var(--ink-faint)' }}>Belum ada aktivitas.</p>
+            ) : (
+              <ul className="space-y-0 max-h-[70vh] overflow-y-auto pr-2">
+                {activity.map((a, i) => (
+                  <li key={a.id} className="relative pl-5 pb-4" style={{ borderLeft: i < activity.length - 1 ? '1px solid var(--line)' : 'none', marginLeft: 5 }}>
+                    <span className="absolute w-1.5 h-1.5 rounded-full" style={{ background: a.actor === 'admin' ? '#e0a83a' : '#2dd4a7', left: -3.5, top: 5 }} />
+                    <p className="text-[12.5px] leading-snug">{a.message}</p>
+                    <p className="text-[11px] mt-0.5 font-mono-ui truncate" style={{ color: 'var(--ink-faint)' }}>
+                      {a.buyer_email ?? a.actor} • {timeAgo(a.created_at)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </aside>
+        </div>
+      </main>
+    </div>
+  );
+}

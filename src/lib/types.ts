@@ -1,0 +1,68 @@
+export type BuyerStatus = 'pending' | 'approved' | 'rejected';
+
+export interface Buyer {
+  id: string;
+  email: string;
+  display_name: string;
+  imvu_id: string | null;
+  status: BuyerStatus;
+  plan_label: string;
+  max_rooms: number;
+  rejected_reason: string | null;
+  approved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BotRoom {
+  id: string;
+  buyer_id: string;
+  label: string;
+  imvu_room_id: string;
+  stream_url: string | null;
+  playlist_enabled: boolean;
+  welcome_message: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PlaylistTrack {
+  id: string;
+  room_id: string;
+  title: string;
+  youtube_url: string;
+  added_by: string;
+  position: number;
+  created_at: string;
+}
+
+export interface ActivityEntry {
+  id: string;
+  buyer_id: string | null;
+  room_id: string | null;
+  actor: string;
+  message: string;
+  created_at: string;
+}
+
+export interface AdminBuyerRow {
+  id: string;
+  email: string;
+  display_name: string;
+  imvu_id: string | null;
+  status: BuyerStatus;
+  plan_label: string;
+  max_rooms: number;
+  rejected_reason: string | null;
+  approved_at: string | null;
+  created_at: string;
+  room_count: number;
+}
+
+export interface AdminActivityRow {
+  id: string;
+  buyer_email: string | null;
+  actor: string;
+  message: string;
+  created_at: string;
+}
