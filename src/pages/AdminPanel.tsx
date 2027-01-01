@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { ShieldCheck, XCircle, Clock, Loader2, Activity, Users, Search } from 'lucide-react';
+import { ShieldCheck, XCircle, Clock, Loader2, Activity, Users, Search, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import type { AdminBuyerRow, AdminActivityRow } from '@/lib/types';
@@ -34,6 +34,24 @@ export default function AdminPanel() {
     const poll = setInterval(load, 20000);
     return () => clearInterval(poll);
   }, [load]);
+
+  const deleteBuyer = async (row: AdminBuyerRow) => {
+    const ok = window.confirm(
+      `Hapus permanen buyer ${row.email}?\n\nSemua room, playlist, dan riwayat buyer ini ikut terhapus. Tindakan ini tidak bisa dibatalkan.`
+    );
+    if (!ok) return;
+    setBusyId(row.id);
+    const { error } = await supabase.rpc('admin_delete_buyer', { p_buyer_id: row.id });
+    if (error) {
+      window.alert(
+        /does not exist/i.test(error.message)
+          ? 'Fungsi hapus belum ada di database. Jalankan file SQL migrasi admin_delete_buyer dulu.'
+          : 'Gagal menghapus buyer: ' + error.message
+      );
+    }
+    setBusyId(null);
+    load();
+  };
 
   const setStatus = async (row: AdminBuyerRow, status: 'approved' | 'rejected') => {
     let reason: string | null = null;
@@ -170,6 +188,9 @@ export default function AdminPanel() {
                                 <XCircle size={13} /> Tolak
                               </button>
                             )}
+                            <button onClick={() => deleteBuyer(r)} className="btn-ghost px-2.5 py-1.5 text-[12.5px] flex items-center gap-1.5" style={{ color: '#e05a5a' }} title="Hapus buyer">
+                              <Trash2 size={13} /> Hapus
+                            </button>
                           </>
                         )}
                       </div>
