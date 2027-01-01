@@ -23,6 +23,8 @@ export default function Dashboard() {
   const [addingSong, setAddingSong] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
 
+  const buyerPanel = buyer?.panel ?? 'panel1';
+
   const loadAll = useCallback(async () => {
     if (!user) return;
     const [roomsRes, activityRes] = await Promise.all([
@@ -32,9 +34,9 @@ export default function Dashboard() {
     if (!roomsRes.error) {
       const fetched = (roomsRes.data as BotRoom[]) ?? [];
       setRooms(fetched);
-      // Perbaiki link stream lama yang formatnya masih salah.
+      // Perbaiki link stream lama yang formatnya masih salah / panelnya berubah.
       for (const room of fetched) {
-        const fixed = buildStreamUrl(room.imvu_room_id);
+        const fixed = buildStreamUrl(room.imvu_room_id, buyerPanel);
         if (room.stream_url !== fixed) {
           await supabase.from('bot_rooms').update({ stream_url: fixed }).eq('id', room.id);
         }
@@ -42,7 +44,7 @@ export default function Dashboard() {
     }
     if (!activityRes.error) setActivity((activityRes.data as ActivityEntry[]) ?? []);
     setLoading(false);
-  }, [user]);
+  }, [user, buyerPanel]);
 
   useEffect(() => { loadAll(); }, [loadAll]);
   useEffect(() => {
@@ -77,7 +79,7 @@ export default function Dashboard() {
       buyer_id: user!.id,
       label: label || `room${rooms.length + 1}`,
       imvu_room_id: roomId,
-      stream_url: buildStreamUrl(roomId),
+      stream_url: buildStreamUrl(roomId, buyerPanel),
     });
     if (err) {
       setAdding(false);
@@ -156,7 +158,7 @@ export default function Dashboard() {
   };
 
   const copyStream = async (room: BotRoom) => {
-    await navigator.clipboard.writeText(buildStreamUrl(room.imvu_room_id));
+    await navigator.clipboard.writeText(buildStreamUrl(room.imvu_room_id, buyerPanel));
     setCopied(room.id);
     setTimeout(() => setCopied(null), 1500);
   };

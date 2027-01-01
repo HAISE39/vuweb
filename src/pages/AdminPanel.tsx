@@ -2,7 +2,8 @@ import { useEffect, useState, useCallback } from 'react';
 import { ShieldCheck, XCircle, Clock, Loader2, Activity, Users, Search, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
-import type { AdminBuyerRow, AdminActivityRow } from '@/lib/types';
+import type { AdminBuyerRow, AdminActivityRow, BotPanel } from '@/lib/types';
+import { PANEL_LABELS } from '@/lib/supabase';
 import { Spinner, StatusBadge, VellixMark, timeAgo } from '@/components/ui';
 
 export default function AdminPanel() {
@@ -34,6 +35,25 @@ export default function AdminPanel() {
     const poll = setInterval(load, 20000);
     return () => clearInterval(poll);
   }, [load]);
+
+  const changePanel = async (row: AdminBuyerRow, panel: BotPanel) => {
+    setBusyId(row.id);
+    const { error } = await supabase.rpc('admin_update_buyer_status', {
+      p_buyer_id: row.id,
+      p_status: row.status,
+      p_reason: null,
+      p_panel: panel,
+    });
+    if (error) {
+      window.alert(
+        /does not exist|invalid panel|parameter/i.test(error.message)
+          ? 'Fitur pilih panel belum ada di database. Jalankan file SQL migrasi add_buyer_panel dulu.'
+          : 'Gagal mengubah panel buyer: ' + error.message
+      );
+    }
+    setBusyId(null);
+    load();
+  };
 
   const deleteBuyer = async (row: AdminBuyerRow) => {
     const ok = window.confirm(
@@ -167,13 +187,23 @@ export default function AdminPanel() {
                           <StatusBadge status={r.status} />
                         </div>
                         <p className="text-[12.5px] font-mono-ui truncate" style={{ color: 'var(--ink-faint)' }}>
-                          {r.email} • ID IMVU: {r.imvu_id ?? '—'} • {r.room_count}/{r.max_rooms} room
+                          {r.email} • ID IMVU: {r.imvu_id ?? '—'} • {r.room_count}/{r.max_rooms} room • {PANEL_LABELS[r.panel ?? 'panel1']}
                         </p>
                         {r.status === 'rejected' && r.rejected_reason && (
                           <p className="text-[12.5px] mt-1" style={{ color: '#e05a5a' }}>Alasan: {r.rejected_reason}</p>
                         )}
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                        <select
+                          value={r.panel ?? 'panel1'}
+                          onChange={(e) => changePanel(r, e.target.value as BotPanel)}
+                          disabled={busyId === r.id}
+                          title="Panel bot untuk buyer ini"
+                          className="input px-2 py-1.5 text-[12px]"
+                        >
+                          <option value="panel1">Panel 1</option>
+                          <option value="panel2">Panel 2</option>
+                        </select>
                         {busyId === r.id ? (
                           <Loader2 size={16} className="animate-spin" style={{ color: 'var(--ink-faint)' }} />
                         ) : (

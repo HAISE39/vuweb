@@ -1,4 +1,5 @@
 export type BuyerStatus = 'pending' | 'approved' | 'rejected';
+export type BotPanel = 'panel1' | 'panel2';
 
 export interface Buyer {
   id: string;
@@ -9,6 +10,7 @@ export interface Buyer {
   plan_label: string;
   max_rooms: number;
   rejected_reason: string | null;
+  panel: BotPanel;
   approved_at: string | null;
   created_at: string;
   updated_at: string;
@@ -56,6 +58,7 @@ export interface AdminBuyerRow {
   rejected_reason: string | null;
   approved_at: string | null;
   created_at: string;
+  panel: BotPanel;
   room_count: number;
 }
 

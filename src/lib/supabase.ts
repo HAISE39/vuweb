@@ -19,12 +19,18 @@ export const supabase = createClient(url || 'http://localhost:54321', anonKey ||
 export const ADMIN_EMAIL = 'aurcusojapan@gmail.com';
 export const MAX_ROOMS = 5;
 
-// Panel bot yang melayani pembeli. Default panel 1. Ganti lewat env Vercel
-// VITE_STREAM_BASE_URL bila pembeli diarahkan ke panel 2 (https://lleaah.vellixao.my.id).
-export const STREAM_BASE_URL =
-  ((import.meta.env.VITE_STREAM_BASE_URL as string | undefined) || 'https://stream.vellixao.my.id').replace(/\/+$/, '');
+// Alamat tiap panel bot. Admin memilih panel per buyer di halaman /adm.
+export const PANEL_BASE_URLS: Record<'panel1' | 'panel2', string> = {
+  panel1: ((import.meta.env.VITE_STREAM_BASE_URL as string | undefined) || 'https://stream.vellixao.my.id').replace(/\/+$/, ''),
+  panel2: 'https://lleaah.vellixao.my.id',
+};
 
-// Link stream bot: https://<domain-bot>/<imvu_room_id>.mp3
-export function buildStreamUrl(imvuRoomId: string) {
-  return `${STREAM_BASE_URL}/${imvuRoomId.trim()}.mp3`;
+export const PANEL_LABELS: Record<'panel1' | 'panel2', string> = {
+  panel1: 'Panel 1 (stream.vellixao.my.id)',
+  panel2: 'Panel 2 (lleaah.vellixao.my.id)',
+};
+
+// Link stream bot: https://<domain-panel>/<imvu_room_id>.mp3
+export function buildStreamUrl(imvuRoomId: string, panel: 'panel1' | 'panel2' = 'panel1') {
+  return `${PANEL_BASE_URLS[panel] ?? PANEL_BASE_URLS.panel1}/${imvuRoomId.trim()}.mp3`;
 }
