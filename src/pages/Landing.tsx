@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, Play, Radio, ListMusic, Terminal, Check, Menu, X, Users, Music2, DoorOpen } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
-import { supabase } from '@/lib/supabase';
+import { supabase, authRedirectUrl } from '@/lib/supabase';
 import { FeatureGrid, VellixMark, GoogleLogo, EqualizerBars } from '@/components/ui';
 
 const commands = [
@@ -41,7 +41,7 @@ export default function Landing() {
     const next = window.location.pathname === '/' ? '/app' : window.location.pathname;
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: `${window.location.origin}${next}` },
+      options: { redirectTo: authRedirectUrl(next) },
     });
     if (error) {
       console.error(error);

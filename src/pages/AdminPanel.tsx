@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { ShieldCheck, XCircle, Clock, Loader2, Activity, Users, Search, Trash2, ExternalLink, Pencil, Radio, Link2 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { supabase, authRedirectUrl } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
 import type { AdminBuyerRow, AdminActivityRow, AdminSlotRow, BotPanel, CustomLink } from '@/lib/types';
 import { PANEL_LABELS } from '@/lib/supabase';
@@ -143,7 +143,7 @@ export default function AdminPanel() {
               onClick={async () => {
                 await supabase.auth.signInWithOAuth({
                   provider: 'google',
-                  options: { redirectTo: `${window.location.origin}/adm` },
+                  options: { redirectTo: authRedirectUrl('/adm') },
                 });
               }}
               className="mt-6 text-[11px] hover:underline"

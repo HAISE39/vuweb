@@ -16,6 +16,16 @@ export const supabase = createClient(url || 'http://localhost:54321', anonKey ||
   },
 });
 
+// Domain utama web control. Dipakai untuk redirect login Google supaya
+// tidak pernah kembali ke domain lama (vuweb-five.vercel.app).
+export const SITE_URL = 'https://web.vellixao.my.id';
+
+export function authRedirectUrl(path = '/app') {
+  const isLocal = /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
+  const origin = isLocal ? window.location.origin : SITE_URL;
+  return `${origin}${path}`;
+}
+
 export const ADMIN_EMAIL = 'aurcusojapan@gmail.com';
 export const MAX_ROOMS = 5;
 
