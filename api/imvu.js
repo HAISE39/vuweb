@@ -27,10 +27,22 @@ function store(key, value) {
 }
 
 function imageUrl(value) {
-  const url = String(value || '').trim();
+  let url = String(value || '').trim();
   if (!url) return '';
-  if (url.startsWith('//')) return `https:${url}`;
-  if (/^https?:\/\//i.test(url)) return url;
+  if (url.startsWith('//')) url = `https:${url}`;
+  if (/^http:\/\//i.test(url)) url = `https://${url.slice(7)}`;
+  if (!/^https:\/\//i.test(url)) return '';
+  return url;
+}
+
+// Gambar room bisa ada di beberapa field berbeda. Ambil yang pertama terisi.
+const ROOM_IMAGE_FIELDS = ['image_url', 'themed_image_url', 'thumbnail_url', 'thumb_url', 'image', 'picture_url'];
+
+function pickRoomImage(info) {
+  for (const field of ROOM_IMAGE_FIELDS) {
+    const url = imageUrl(info?.[field]);
+    if (url) return url;
+  }
   return '';
 }
 
@@ -65,7 +77,7 @@ async function lookupRoom(input) {
   const nodes = data?.denormalized || {};
   const nodeKey = Object.keys(nodes).find((k) => /\/room\/room-[^/]+$/i.test(k));
   const info = nodeKey ? nodes[nodeKey]?.data || {} : {};
-  const image = imageUrl(info.image_url) || imageUrl(info.themed_image_url);
+  const image = pickRoomImage(info);
   const result = {
     id: roomId,
     name: String(info.name || ''),

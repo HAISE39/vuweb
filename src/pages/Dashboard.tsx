@@ -222,18 +222,39 @@ export default function Dashboard() {
     if (customLink) setAdminLinkInput(customLink.name);
   }, [customLink]);
 
-  // Gambar room IMVU (diambil sekali per room).
+  // Gambar room IMVU (diambil sekali per room, dicoba ulang kalau gagal/kosong).
   const requestedRoomMedia = useRef<Set<string>>(new Set());
+  const roomMediaRetries = useRef<Record<string, number>>({});
+  const roomMediaTimers = useRef<Record<string, number>>({});
+  const loadRoomMedia = useCallback((room: BotRoom, fresh = false) => {
+    getImvuRoomMedia(room.imvu_room_id, fresh).then((media) => {
+      if (media?.image) {
+        roomMediaRetries.current[room.id] = 0;
+        setRoomMedia((prev) => ({ ...prev, [room.id]: media }));
+        return;
+      }
+      setRoomMedia((prev) => ({ ...prev, [room.id]: media ?? prev[room.id] ?? null }));
+      const tries = roomMediaRetries.current[room.id] ?? 0;
+      if (tries < 3) {
+        roomMediaRetries.current[room.id] = tries + 1;
+        window.clearTimeout(roomMediaTimers.current[room.id]);
+        roomMediaTimers.current[room.id] = window.setTimeout(() => loadRoomMedia(room, true), 4000 * (tries + 1));
+      }
+    });
+  }, []);
+
   useEffect(() => {
     for (const r of rooms) {
       const key = `${r.id}:${r.imvu_room_id}`;
       if (requestedRoomMedia.current.has(key)) continue;
       requestedRoomMedia.current.add(key);
-      getImvuRoomMedia(r.imvu_room_id).then((media) => {
-        setRoomMedia((prev) => ({ ...prev, [r.id]: media }));
-      });
+      loadRoomMedia(r);
     }
-  }, [rooms]);
+  }, [rooms, loadRoomMedia]);
+
+  useEffect(() => () => {
+    for (const timer of Object.values(roomMediaTimers.current)) window.clearTimeout(timer);
+  }, []);
 
   // Foto profil IMVU real-time milik buyer.
   useEffect(() => {
@@ -980,7 +1001,22 @@ export default function Dashboard() {
                         >
                           <span className="relative block w-full h-[136px] sm:h-[164px] overflow-hidden" style={{ background: 'var(--bg-hover)' }}>
                             {media?.image ? (
-                              <img src={media.image} alt={media.name || room.label} className="w-full h-full object-cover" loading="lazy" draggable={false} />
+                              <img
+                                src={media.image}
+                                alt={media.name || room.label}
+                                className="w-full h-full object-cover"
+                                loading="lazy"
+                                draggable={false}
+                                onError={() => {
+                                  // Gambar gagal dimuat (tautan kedaluwarsa/diblokir): coba ambil ulang.
+                                  setRoomMedia((prev) => ({ ...prev, [room.id]: null }));
+                                  const tries = roomMediaRetries.current[room.id] ?? 0;
+                                  if (tries < 3) {
+                                    roomMediaRetries.current[room.id] = tries + 1;
+                                    loadRoomMedia(room, true);
+                                  }
+                                }}
+                              />
                             ) : (
                               <span className="absolute inset-0 flex items-center justify-center">
                                 <Radio size={26} color={room.playlist_enabled ? '#3b9cff' : 'var(--ink-faint)'} />
