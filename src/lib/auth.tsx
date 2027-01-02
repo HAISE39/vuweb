@@ -39,8 +39,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession);
       if (event === 'SIGNED_OUT') {
-        setBuyer(null);
-        setLoading(false);
+        // Cek ulang: kadang event keluar datang sesaat (jaringan putus atau
+        // tab lain memperbarui token). Kalau sesi masih ada, jangan keluarkan.
+        supabase.auth.getSession().then(({ data: check }) => {
+          if (check.session) {
+            setSession(check.session);
+            return;
+          }
+          setBuyer(null);
+          setLoading(false);
+        });
         return;
       }
       if (nextSession?.user) {

@@ -10,9 +10,12 @@ if (!url || !anonKey) {
 
 export const supabase = createClient(url || 'http://localhost:54321', anonKey || 'missing', {
   auth: {
+    // Sesi disimpan di localStorage browser supaya tetap masuk walau tab ditutup.
+    storage: window.localStorage,
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,
+    flowType: 'pkce',
   },
 });
 
