@@ -1,7 +1,8 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
-  Plus, Trash2, Radio, ListMusic, LogOut, Copy, Check, Activity, X, Loader2,
-  Link2, ChevronRight, Lock, RefreshCw, ListChecks, Play, ArrowLeft, ShieldCheck, Disc3, Search, Music2, Bell, Clock,
+  Plus, Trash2, Radio, ListMusic, LogOut, Copy, Check, Activity, Loader2,
+  Link2, ChevronRight, ChevronLeft, Lock, RefreshCw, ListChecks, Play, ArrowLeft, ShieldCheck, Disc3, Search, Music2, Bell, Clock,
+  GripVertical, Instagram,
 } from 'lucide-react';
 import { getImvuRoomMedia, getImvuUserMedia, type ImvuRoomMedia, type ImvuUserMedia } from '@/lib/imvuMedia';
 import {
@@ -13,6 +14,109 @@ import {
 } from '@/lib/supabase';
 import type { Buyer, BotRoom, Playlist, PlaylistTrack, ActivityEntry, CustomLink } from '@/lib/types';
 import { BottomSheet, EmptyState, PullToRefresh, Spinner, VellixMark, timeAgo } from '@/components/ui';
+
+const INSTAGRAM_URL = 'https://www.instagram.com/vellix_cc';
+
+/** Baris lagu di album: geser ikon titik untuk pindah urutan, geser ke kiri untuk hapus. */
+function TrackItem({
+  track, index, dragging, onGripDown, onGripMove, onGripUp, onDelete,
+}: {
+  track: PlaylistTrack;
+  index: number;
+  dragging: boolean;
+  onGripDown: (e: React.PointerEvent<HTMLButtonElement>, index: number) => void;
+  onGripMove: (e: React.PointerEvent<HTMLButtonElement>) => void;
+  onGripUp: (e: React.PointerEvent<HTMLButtonElement>) => void;
+  onDelete: (track: PlaylistTrack) => void;
+}) {
+  const [offset, setOffset] = useState(0);
+  const [animate, setAnimate] = useState(true);
+  const lastOffset = useRef(0);
+  const gesture = useRef({ x: 0, y: 0, base: 0, dir: null as 'h' | 'v' | null, id: -1 });
+  const OPEN = 84;
+
+  const moveTo = (value: number) => {
+    lastOffset.current = value;
+    setOffset(value);
+  };
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    gesture.current = { x: e.clientX, y: e.clientY, base: lastOffset.current, dir: null, id: e.pointerId };
+    setAnimate(false);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const g = gesture.current;
+    if (g.id !== e.pointerId) return;
+    const dx = e.clientX - g.x;
+    const dy = e.clientY - g.y;
+    if (!g.dir) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      g.dir = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
+    }
+    if (g.dir !== 'h') return;
+    moveTo(Math.max(-OPEN, Math.min(0, g.base + dx)));
+  };
+  const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const g = gesture.current;
+    if (g.id !== e.pointerId) return;
+    const dir = g.dir;
+    g.id = -1;
+    g.dir = null;
+    setAnimate(true);
+    if (dir === 'h') moveTo(lastOffset.current < -OPEN / 2 ? -OPEN : 0);
+    else moveTo(0);
+  };
+
+  return (
+    <li
+      className="relative rounded-lg overflow-hidden"
+      style={{ background: 'var(--danger)', opacity: dragging ? 0.6 : 1, boxShadow: dragging ? '0 0 0 1px rgba(59,156,255,0.5)' : undefined }}
+    >
+      <button
+        type="button"
+        onClick={() => { setAnimate(true); moveTo(0); onDelete(track); }}
+        className="absolute inset-y-0 right-0 flex flex-col items-center justify-center gap-0.5 text-white"
+        style={{ width: OPEN }}
+        aria-label={`Hapus ${track.title}`}
+        title="Hapus dari album"
+      >
+        <Trash2 size={16} />
+        <span className="text-[10px] font-medium">Hapus</span>
+      </button>
+      <div
+        className="relative flex items-center gap-2 px-2.5 py-2"
+        style={{
+          background: 'var(--bg)',
+          transform: `translateX(${offset}px)`,
+          transition: animate ? 'transform 180ms ease' : 'none',
+          touchAction: 'pan-y',
+        }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+      >
+        <button
+          type="button"
+          className="p-1 -ml-1 rounded touch-none shrink-0 cursor-grab active:cursor-grabbing"
+          style={{ color: 'var(--ink-faint)', touchAction: 'none' }}
+          aria-label={`Geser untuk memindah urutan ${track.title}`}
+          title="Geser untuk ubah urutan"
+          onPointerDown={(e) => onGripDown(e, index)}
+          onPointerMove={onGripMove}
+          onPointerUp={onGripUp}
+          onPointerCancel={onGripUp}
+        >
+          <GripVertical size={15} />
+        </button>
+        <span className="font-mono-ui text-[12px] w-5 text-right shrink-0" style={{ color: 'var(--ink-faint)' }}>{index + 1}</span>
+        <span className="text-[13px] flex-1 truncate">{track.title}</span>
+      </div>
+    </li>
+  );
+}
 
 function formatExpiry(iso: string | null | undefined) {
   if (!iso) return { expired: false, remaining: 'Tanpa batas waktu', dateText: '' };
@@ -56,6 +160,12 @@ export default function Dashboard() {
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [tracks, setTracks] = useState<PlaylistTrack[]>([]);
   const [tracksLoading, setTracksLoading] = useState(false);
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const trackListRef = useRef<HTMLUListElement>(null);
+  const trackDragRef = useRef<{ from: number; current: number; rects: { top: number; bottom: number }[] } | null>(null);
+  const trackOrderRef = useRef<string[]>([]);
+  const [roomCarousel, setRoomCarousel] = useState(0);
+  const carouselSwipe = useRef({ x: 0, y: 0, swiped: false });
 
   const [showAddRoom, setShowAddRoom] = useState(false);
   const [newLabel, setNewLabel] = useState('');
@@ -197,6 +307,10 @@ export default function Dashboard() {
   }, [targetBuyerId, buyerPanel]);
 
   useEffect(() => { loadAll(); }, [loadAll]);
+
+  useEffect(() => {
+    setRoomCarousel((i) => Math.min(Math.max(0, i), Math.max(0, rooms.length - 1)));
+  }, [rooms.length]);
 
   useEffect(() => {
     const poll = setInterval(() => {
@@ -486,6 +600,68 @@ export default function Dashboard() {
     setTrackCounts((prev) => (activeRoom ? { ...prev, [activeRoom]: Math.max(0, (prev[activeRoom] ?? 1) - 1) } : prev));
   };
 
+  // Urutan lagu di album: simpan urutan baru di memori sambil digeser.
+  const applyTrackOrder = (ordered: PlaylistTrack[]) => {
+    const orderedIds = ordered.map((t) => t.id);
+    trackOrderRef.current = orderedIds;
+    const activeSet = new Set(orderedIds);
+    setTracks((prev) => {
+      const positionById = new Map(orderedIds.map((id, i) => [id, i]));
+      const result: PlaylistTrack[] = [];
+      let k = 0;
+      for (const t of prev) {
+        if (activeSet.has(t.id)) result.push(ordered[k++]);
+        else result.push(t);
+      }
+      return result.map((t) => (positionById.has(t.id) ? { ...t, position: positionById.get(t.id)! } : t));
+    });
+  };
+
+  const moveTrackTo = (to: number) => {
+    const drag = trackDragRef.current;
+    if (!drag || to === drag.current || to < 0 || to >= drag.rects.length) return;
+    const order = [...trackOrderRef.current];
+    const [moved] = order.splice(drag.current, 1);
+    order.splice(to, 0, moved);
+    drag.current = to;
+    const byId = new Map(activeTracks.map((t) => [t.id, t]));
+    applyTrackOrder(order.map((id) => byId.get(id)).filter((t): t is PlaylistTrack => Boolean(t)));
+  };
+
+  const onGripDown = (e: React.PointerEvent<HTMLButtonElement>, index: number) => {
+    e.preventDefault();
+    const list = trackListRef.current;
+    if (!list) return;
+    const rects = Array.from(list.children).map((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom };
+    });
+    trackOrderRef.current = activeTracks.map((t) => t.id);
+    trackDragRef.current = { from: index, current: index, rects };
+    setDragIndex(index);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const onGripMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const drag = trackDragRef.current;
+    if (!drag || drag.rects.length === 0) return;
+    const y = e.clientY;
+    let target = drag.rects.findIndex((r) => y >= r.top && y <= r.bottom);
+    if (target === -1) target = y < drag.rects[0].top ? 0 : drag.rects.length - 1;
+    moveTrackTo(target);
+  };
+
+  const onGripUp = async () => {
+    const drag = trackDragRef.current;
+    trackDragRef.current = null;
+    setDragIndex(null);
+    if (!drag || drag.current === drag.from) return;
+    const order = trackOrderRef.current;
+    await Promise.all(
+      order.map((id, i) => supabase.from('playlist_tracks').update({ position: i }).eq('id', id))
+    );
+  };
+
   const createName = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!targetBuyer) return;
@@ -667,7 +843,8 @@ export default function Dashboard() {
             <div className="card p-3.5 mb-4 flex items-start gap-2.5" style={{ borderColor: 'rgba(224,90,90,0.4)', background: 'rgba(224,90,90,0.08)' }}>
               <Clock size={16} color="#e05a5a" className="shrink-0 mt-0.5" />
               <p className="text-[12.5px] leading-snug" style={{ color: 'var(--ink-dim)' }}>
-                Masa aktif bot sudah habis{expiry.dateText ? ` (${expiry.dateText})` : ''}. Hubungi admin untuk memperpanjang.
+                Masa aktif bot sudah habis{expiry.dateText ? ` (${expiry.dateText})` : ''}. Bot keluar dari room kamu sampai diperpanjang.{' '}
+                <a href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer" style={{ color: '#3b9cff' }}>Hubungi admin di Instagram @vellix_cc</a>.
               </p>
             </div>
           )}
@@ -754,44 +931,135 @@ export default function Dashboard() {
                 }
               />
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {rooms.map((room) => {
-                  const media = roomMedia[room.id];
-                  return (
-                  <button
-                    key={room.id}
-                    type="button"
-                    onClick={() => { setSongError(''); setAlbumError(''); setNameError(''); setAdminLinkError(''); setActiveRoom(room.id); }}
-                    className="card card-hover p-4 text-left w-full flex items-center gap-3"
-                  >
-                    <span
-                      className="inline-flex items-center justify-center w-14 h-14 sm:w-16 sm:h-16 rounded-xl shrink-0 overflow-hidden"
-                      style={{ background: room.playlist_enabled ? 'rgba(59,156,255,0.12)' : 'var(--bg-hover)', border: '1px solid var(--line)' }}
-                    >
-                      {media?.image ? (
-                        <img src={media.image} alt={media.name || room.label} className="w-full h-full object-cover" loading="lazy" />
-                      ) : (
-                        <Radio size={18} color={room.playlist_enabled ? '#3b9cff' : 'var(--ink-faint)'} />
-                      )}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2">
-                        <span className="font-display font-semibold text-[14.5px] truncate">{room.label}</span>
-                        <span className="badge shrink-0" style={{ background: 'var(--bg)', color: room.playlist_enabled ? '#3b9cff' : 'var(--ink-faint)', border: '1px solid var(--line)' }}>
-                          {room.playlist_enabled ? 'ON' : 'OFF'}
+              <div className="relative select-none">
+                <div
+                  className="relative h-[236px] sm:h-[272px]"
+                  style={{ perspective: '1100px' }}
+                  onPointerDown={(e) => { carouselSwipe.current = { x: e.clientX, y: e.clientY, swiped: false }; }}
+                  onPointerUp={(e) => {
+                    const start = carouselSwipe.current;
+                    const dx = e.clientX - start.x;
+                    const dy = e.clientY - start.y;
+                    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+                      start.swiped = true;
+                      setRoomCarousel((i) => Math.min(rooms.length - 1, Math.max(0, i + (dx < 0 ? 1 : -1))));
+                      setTimeout(() => { carouselSwipe.current.swiped = false; }, 60);
+                    }
+                  }}
+                >
+                  {rooms.map((room, i) => {
+                    const offset = i - roomCarousel;
+                    const abs = Math.abs(offset);
+                    const visible = abs <= 2;
+                    const media = roomMedia[room.id];
+                    const openRoom = () => {
+                      if (carouselSwipe.current.swiped) return;
+                      if (offset !== 0) { setRoomCarousel(i); return; }
+                      setSongError(''); setAlbumError(''); setNameError(''); setAdminLinkError(''); setActiveRoom(room.id);
+                    };
+                    return (
+                      <button
+                        key={room.id}
+                        type="button"
+                        onClick={openRoom}
+                        aria-label={`Room ${room.label} (${room.imvu_room_id})${offset === 0 ? '' : ', geser untuk lihat'}`}
+                        className="absolute left-1/2 top-1/2 w-[68%] max-w-[260px] text-left transition-all duration-300 ease-out"
+                        style={{
+                          transform: `translate(-50%, -50%) translateX(${offset * 60}%) translateZ(${-abs * 150}px) rotateY(${offset * -24}deg) scale(${1 - abs * 0.06})`,
+                          opacity: visible ? 1 - abs * 0.3 : 0,
+                          pointerEvents: visible ? 'auto' : 'none',
+                          zIndex: 20 - abs,
+                        }}
+                      >
+                        <span
+                          className="card block overflow-hidden"
+                          style={{
+                            borderColor: offset === 0 ? 'rgba(59,156,255,0.5)' : 'var(--line)',
+                            boxShadow: offset === 0 ? '0 26px 52px -26px rgba(59,156,255,0.6)' : undefined,
+                          }}
+                        >
+                          <span className="relative block w-full h-[136px] sm:h-[164px] overflow-hidden" style={{ background: 'var(--bg-hover)' }}>
+                            {media?.image ? (
+                              <img src={media.image} alt={media.name || room.label} className="w-full h-full object-cover" loading="lazy" draggable={false} />
+                            ) : (
+                              <span className="absolute inset-0 flex items-center justify-center">
+                                <Radio size={26} color={room.playlist_enabled ? '#3b9cff' : 'var(--ink-faint)'} />
+                              </span>
+                            )}
+                            <span
+                              className="absolute inset-x-0 bottom-0 h-16 pointer-events-none"
+                              style={{ background: 'linear-gradient(to top, rgba(9,12,17,0.9), transparent)' }}
+                            />
+                            <span
+                              className="badge absolute top-2 left-2"
+                              style={{ background: 'rgba(9,12,17,0.72)', color: room.playlist_enabled ? '#3b9cff' : 'var(--ink-faint)', border: '1px solid var(--line)' }}
+                            >
+                              <span className="pulse-dot w-1.5 h-1.5 rounded-full" style={{ background: room.playlist_enabled ? '#3b9cff' : 'var(--ink-faint)' }} />
+                              {room.playlist_enabled ? 'ON' : 'OFF'}
+                            </span>
+                            <span
+                              className="badge absolute top-2 right-2"
+                              style={{ background: 'rgba(9,12,17,0.72)', color: 'var(--ink-dim)', border: '1px solid var(--line)' }}
+                            >
+                              {trackCounts[room.id] ?? 0} lagu
+                            </span>
+                          </span>
+                          <span className="block px-3.5 py-3">
+                            <span className="block font-display font-semibold text-[14.5px] truncate">{room.label}</span>
+                            <span className="block text-[11.5px] font-mono-ui truncate mt-0.5" style={{ color: 'var(--ink-dim)' }}>
+                              ID room: {room.imvu_room_id}
+                            </span>
+                            {media?.name && (
+                              <span className="block text-[11.5px] truncate mt-0.5" style={{ color: 'var(--ink-faint)' }}>{media.name}</span>
+                            )}
+                          </span>
                         </span>
-                      </span>
-                      {media?.name && (
-                        <span className="block text-[12px] truncate mt-0.5" style={{ color: 'var(--ink-dim)' }}>{media.name}</span>
-                      )}
-                      <span className="block text-[12px] font-mono-ui truncate mt-0.5" style={{ color: 'var(--ink-faint)' }}>
-                        {room.imvu_room_id} • {trackCounts[room.id] ?? 0} lagu
-                      </span>
-                    </span>
-                    <ChevronRight size={17} style={{ color: 'var(--ink-faint)' }} className="shrink-0" />
-                  </button>
-                  );
-                })}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {rooms.length > 1 && (
+                  <div className="flex items-center justify-between gap-2 mt-1">
+                    <button
+                      type="button"
+                      onClick={() => setRoomCarousel((i) => Math.max(0, i - 1))}
+                      disabled={roomCarousel === 0}
+                      className="btn-ghost w-9 h-9 inline-flex items-center justify-center disabled:opacity-35"
+                      aria-label="Room sebelumnya"
+                    >
+                      <ChevronLeft size={16} />
+                    </button>
+                    <div className="flex items-center gap-1.5">
+                      {rooms.map((room, i) => (
+                        <button
+                          key={room.id}
+                          type="button"
+                          onClick={() => setRoomCarousel(i)}
+                          aria-label={`Lihat room ${room.label}`}
+                          className="rounded-full transition-all"
+                          style={{
+                            width: i === roomCarousel ? 18 : 6,
+                            height: 6,
+                            background: i === roomCarousel ? '#3b9cff' : 'var(--line-strong)',
+                          }}
+                        />
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setRoomCarousel((i) => Math.min(rooms.length - 1, i + 1))}
+                      disabled={roomCarousel >= rooms.length - 1}
+                      className="btn-ghost w-9 h-9 inline-flex items-center justify-center disabled:opacity-35"
+                      aria-label="Room berikutnya"
+                    >
+                      <ChevronRight size={16} />
+                    </button>
+                  </div>
+                )}
+                <p className="text-[11.5px] text-center mt-2" style={{ color: 'var(--ink-faint)' }}>
+                  Geser card atau tekan panah. Ketuk card tengah untuk buka room.
+                </p>
               </div>
             )}
           </section>
@@ -966,6 +1234,32 @@ export default function Dashboard() {
               )}
             </div>
           </div>
+
+          <p className="text-[12px] leading-relaxed" style={{ color: 'var(--ink-dim)' }}>
+            Masa aktif bot diatur admin sesuai paket kamu. Bot mengirim pengingat lewat DM IMVU dan lonceng notifikasi di panel ini
+            saat masa aktif tinggal <b>7 hari</b>, <b>1 hari</b>, dan saat <b>sudah habis</b> (0 hari).
+            Kalau masa aktif habis, bot keluar dari room kamu sampai diperpanjang.
+          </p>
+
+          <a
+            href={INSTAGRAM_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="card card-hover p-3.5 flex items-center gap-3"
+            style={{ borderColor: 'rgba(59,156,255,0.4)', background: 'linear-gradient(135deg, rgba(59,156,255,0.16), rgba(59,156,255,0.03))' }}
+          >
+            <span
+              className="inline-flex items-center justify-center w-9 h-9 rounded-xl shrink-0"
+              style={{ background: 'linear-gradient(135deg, #5cb0ff, #2578e8)', color: '#04182e', boxShadow: '0 10px 24px -12px rgba(59,156,255,0.8)' }}
+            >
+              <Instagram size={17} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] font-medium">Hubungi admin untuk perpanjang masa aktif</span>
+              <span className="block text-[11.5px] font-mono-ui mt-0.5" style={{ color: 'var(--ink-dim)' }}>@vellix_cc • Instagram</span>
+            </span>
+            <ChevronRight size={16} style={{ color: 'var(--ink-faint)' }} className="shrink-0" />
+          </a>
 
           <div className="grid grid-cols-2 gap-2.5">
             {[
@@ -1350,23 +1644,25 @@ export default function Dashboard() {
                       Album "{addTarget.name}" masih kosong. Cari lagu di atas untuk menambah.
                     </p>
                   ) : (
-                    <ul className="space-y-1.5 max-h-72 overflow-y-auto pr-0.5">
-                      {activeTracks.map((t, i) => (
-                        <li key={t.id} className="flex items-center gap-3 px-3 py-2 rounded-lg" style={{ background: 'var(--bg)' }}>
-                          <span className="font-mono-ui text-[12px] w-5 text-right shrink-0" style={{ color: 'var(--ink-faint)' }}>{i + 1}</span>
-                          <span className="text-[13px] flex-1 truncate">{t.title}</span>
-                          <button
-                            onClick={() => removeSong(t)}
-                            className="p-1.5 rounded shrink-0"
-                            style={{ color: 'var(--ink-faint)' }}
-                            title="Hapus dari album"
-                            aria-label={`Hapus ${t.title}`}
-                          >
-                            <X size={14} />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
+                    <>
+                      <p className="text-[11.5px] mb-1.5 px-0.5" style={{ color: 'var(--ink-faint)' }}>
+                        Geser ikon titik untuk pindah urutan lagu. Geser lagu ke kiri lalu tekan ikon hapus untuk menghapus.
+                      </p>
+                      <ul ref={trackListRef} className="space-y-1.5 max-h-72 overflow-y-auto pr-0.5">
+                        {activeTracks.map((t, i) => (
+                          <TrackItem
+                            key={t.id}
+                            track={t}
+                            index={i}
+                            dragging={dragIndex === i}
+                            onGripDown={onGripDown}
+                            onGripMove={onGripMove}
+                            onGripUp={onGripUp}
+                            onDelete={removeSong}
+                          />
+                        ))}
+                      </ul>
+                    </>
                   )}
                 </>
               )}

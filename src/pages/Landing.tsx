@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Play, Radio, ListMusic, Terminal, Check, Menu, X, Users, Music2, DoorOpen } from 'lucide-react';
+import { ArrowRight, Play, Radio, ListMusic, Terminal, Check, Menu, X, Users, Music2, DoorOpen, Instagram } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase, authRedirectUrl } from '@/lib/supabase';
 import { FeatureGrid, VellixMark, GoogleLogo, EqualizerBars } from '@/components/ui';
@@ -255,7 +255,19 @@ export default function Landing() {
       <footer className="border-t" style={{ borderColor: 'var(--line)' }}>
         <div className="max-w-6xl mx-auto px-4 sm:px-5 py-8 flex flex-col md:flex-row items-center justify-between gap-3 text-[12.5px] text-center md:text-left" style={{ color: 'var(--ink-faint)' }}>
           <span className="flex items-center gap-2"><VellixMark size={20} /> VELLIX — IMVU music bot control</span>
-          <span>Bukan afiliasi IMVU. Layanan independen untuk pemilik room.</span>
+          <span className="flex items-center gap-3">
+            <span>Bukan afiliasi IMVU. Layanan independen untuk pemilik room.</span>
+            <a
+              href="https://www.instagram.com/vellix_cc"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full transition-colors"
+              style={{ color: '#3b9cff', border: '1px solid rgba(59,156,255,0.35)', background: 'rgba(59,156,255,0.08)' }}
+              aria-label="Instagram VELLIX @vellix_cc"
+            >
+              <Instagram size={13} /> @vellix_cc
+            </a>
+          </span>
         </div>
       </footer>
     </div>
