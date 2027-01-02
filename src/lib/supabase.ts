@@ -34,3 +34,13 @@ export const PANEL_LABELS: Record<'panel1' | 'panel2', string> = {
 export function buildStreamUrl(imvuRoomId: string, panel: 'panel1' | 'panel2' = 'panel1') {
   return `${PANEL_BASE_URLS[panel] ?? PANEL_BASE_URLS.panel1}/${imvuRoomId.trim()}.mp3`;
 }
+
+// Subdomain link custom (!cl). Sama dengan bot: <nama>.vellixao.my.id
+export const CUSTOM_LINK_DOMAIN = 'vellixao.my.id';
+export const CUSTOM_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/;
+export const CUSTOM_NAME_RESERVED = ['stream', 'www', 'api', 'admin', 'mail'];
+
+export function buildCustomLinkUrl(name: string, imvuRoomId?: string | null) {
+  const path = imvuRoomId ? `/${imvuRoomId.trim()}.mp3` : '/stream';
+  return `https://${name}.${CUSTOM_LINK_DOMAIN}${path}`;
+}

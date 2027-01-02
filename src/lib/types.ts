@@ -47,6 +47,15 @@ export interface ActivityEntry {
   created_at: string;
 }
 
+export interface CustomLink {
+  id: string;
+  buyer_id: string;
+  room_id: string | null;
+  name: string;
+  panel: BotPanel;
+  created_at: string;
+}
+
 export interface AdminBuyerRow {
   id: string;
   email: string;

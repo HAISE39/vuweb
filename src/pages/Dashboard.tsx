@@ -1,35 +1,63 @@
-import { useEffect, useState, useCallback } from 'react';
-import { Plus, Trash2, Radio, ListMusic, LogOut, Copy, Check, Activity, X, Loader2, Music2 } from 'lucide-react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
+import {
+  Plus, Trash2, Radio, ListMusic, LogOut, Copy, Check, Activity, X, Loader2,
+  Link2, ChevronRight, Lock, RefreshCw, ListChecks,
+} from 'lucide-react';
 import { useAuth } from '@/lib/auth';
-import { supabase, MAX_ROOMS, buildStreamUrl } from '@/lib/supabase';
-import type { BotRoom, PlaylistTrack, ActivityEntry } from '@/lib/types';
-import { EmptyState, Spinner, VellixMark, timeAgo } from '@/components/ui';
+import {
+  supabase, MAX_ROOMS, buildStreamUrl, buildCustomLinkUrl, CUSTOM_NAME_RE, CUSTOM_NAME_RESERVED,
+} from '@/lib/supabase';
+import type { BotRoom, PlaylistTrack, ActivityEntry, CustomLink } from '@/lib/types';
+import { BottomSheet, EmptyState, PullToRefresh, Spinner, VellixMark, timeAgo } from '@/components/ui';
 
 export default function Dashboard() {
   const { buyer, user, signOut } = useAuth();
   const [rooms, setRooms] = useState<BotRoom[]>([]);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
+  const [trackCounts, setTrackCounts] = useState<Record<string, number>>({});
+  const [customLink, setCustomLink] = useState<CustomLink | null>(null);
   const [loading, setLoading] = useState(true);
+
   const [activeRoom, setActiveRoom] = useState<string | null>(null);
   const [tracks, setTracks] = useState<PlaylistTrack[]>([]);
   const [tracksLoading, setTracksLoading] = useState(false);
+
   const [showAddRoom, setShowAddRoom] = useState(false);
   const [newLabel, setNewLabel] = useState('');
   const [newRoomId, setNewRoomId] = useState('');
   const [addError, setAddError] = useState('');
   const [adding, setAdding] = useState(false);
+
   const [songInput, setSongInput] = useState('');
   const [songError, setSongError] = useState('');
   const [addingSong, setAddingSong] = useState(false);
+
+  const [nameInput, setNameInput] = useState('');
+  const [nameError, setNameError] = useState('');
+  const [savingName, setSavingName] = useState(false);
+
   const [copied, setCopied] = useState<string | null>(null);
 
   const buyerPanel = buyer?.panel ?? 'panel1';
 
+  const loadTracks = useCallback(async (roomId: string | null) => {
+    if (!roomId) { setTracks([]); return; }
+    setTracksLoading(true);
+    const { data, error } = await supabase
+      .from('playlist_tracks')
+      .select('*')
+      .eq('room_id', roomId)
+      .order('position', { ascending: true });
+    if (!error) setTracks((data as PlaylistTrack[]) ?? []);
+    setTracksLoading(false);
+  }, []);
+
   const loadAll = useCallback(async () => {
     if (!user) return;
-    const [roomsRes, activityRes] = await Promise.all([
+    const [roomsRes, activityRes, linkRes] = await Promise.all([
       supabase.from('bot_rooms').select('*').eq('buyer_id', user.id).order('created_at'),
       supabase.from('activity_log').select('*').eq('buyer_id', user.id).order('created_at', { ascending: false }).limit(30),
+      supabase.from('custom_links').select('*').eq('buyer_id', user.id).maybeSingle(),
     ]);
     if (!roomsRes.error) {
       const fetched = (roomsRes.data as BotRoom[]) ?? [];
@@ -41,30 +69,44 @@ export default function Dashboard() {
           await supabase.from('bot_rooms').update({ stream_url: fixed }).eq('id', room.id);
         }
       }
+      const ids = fetched.map((r) => r.id);
+      if (ids.length > 0) {
+        const { data: allTracks } = await supabase.from('playlist_tracks').select('room_id').in('room_id', ids);
+        const counts: Record<string, number> = {};
+        for (const t of (allTracks as { room_id: string }[]) ?? []) {
+          counts[t.room_id] = (counts[t.room_id] ?? 0) + 1;
+        }
+        setTrackCounts(counts);
+      } else {
+        setTrackCounts({});
+      }
     }
     if (!activityRes.error) setActivity((activityRes.data as ActivityEntry[]) ?? []);
+    if (!linkRes.error) setCustomLink((linkRes.data as CustomLink) ?? null);
     setLoading(false);
   }, [user, buyerPanel]);
 
   useEffect(() => { loadAll(); }, [loadAll]);
+
   useEffect(() => {
-    const poll = setInterval(loadAll, 15000);
+    const poll = setInterval(() => {
+      if (document.visibilityState === 'visible') loadAll();
+    }, 15000);
     return () => clearInterval(poll);
   }, [loadAll]);
 
   useEffect(() => {
     if (!activeRoom) { setTracks([]); return; }
-    setTracksLoading(true);
-    supabase
-      .from('playlist_tracks')
-      .select('*')
-      .eq('room_id', activeRoom)
-      .order('position', { ascending: true })
-      .then(({ data, error }) => {
-        if (!error) setTracks((data as PlaylistTrack[]) ?? []);
-        setTracksLoading(false);
-      });
-  }, [activeRoom]);
+    loadTracks(activeRoom);
+  }, [activeRoom, loadTracks]);
+
+  const refreshAll = useCallback(async () => {
+    await loadAll();
+    if (activeRoom) await loadTracks(activeRoom);
+  }, [loadAll, loadTracks, activeRoom]);
+
+  const activeRoomData = useMemo(() => rooms.find((r) => r.id === activeRoom) ?? null, [rooms, activeRoom]);
+  const totalTracks = useMemo(() => Object.values(trackCounts).reduce((a, b) => a + b, 0), [trackCounts]);
 
   const addRoom = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,12 +145,16 @@ export default function Dashboard() {
       actor: buyer?.imvu_id ?? 'buyer',
       message: `Room baru didaftarkan: ${label || `room${rooms.length + 1}`} (${roomId})`,
     });
-    setNewLabel(''); setNewRoomId(''); setShowAddRoom(false); setAdding(false);
+    setNewLabel(''); setNewRoomId(''); setAddError(''); setShowAddRoom(false); setAdding(false);
     loadAll();
   };
 
   const removeRoom = async (room: BotRoom) => {
-    if (!window.confirm(`Hapus room "${room.label}"? Playlist-nya juga ikut terhapus.`)) return;
+    const linked = customLink?.room_id === room.id;
+    const text = linked
+      ? `Hapus room "${room.label}"? Playlist dan nama link custom kamu juga ikut terhapus, dan nama itu tidak bisa dipakai lagi.`
+      : `Hapus room "${room.label}"? Playlist-nya juga ikut terhapus.`;
+    if (!window.confirm(text)) return;
     await supabase.from('bot_rooms').delete().eq('id', room.id);
     await supabase.from('activity_log').insert({
       buyer_id: user!.id,
@@ -149,11 +195,9 @@ export default function Dashboard() {
       position: maxPos + 1,
     });
     setAddingSong(false);
-    if (err) return setSongError('Gagal menambah lagu. Coba lagi.');
+    if (err) return setSongError('Gagal menambah lagu: ' + (err.message || 'Coba lagi.'));
     setSongInput('');
-    const { data } = await supabase.from('playlist_tracks').select('*').eq('room_id', activeRoom).order('position');
-    if (!data) return;
-    setTracks(data as PlaylistTrack[]);
+    await loadTracks(activeRoom);
     const room = rooms.find((r) => r.id === activeRoom);
     if (room) {
       await supabase.from('activity_log').insert({
@@ -161,244 +205,426 @@ export default function Dashboard() {
         message: `Lagu ditambahkan ke ${room.label}: ${title}`,
       });
       setActivity((prev) => [{ id: `tmp-${Date.now()}`, buyer_id: user!.id, room_id: room.id, actor: 'me', message: `Lagu ditambahkan ke ${room.label}: ${title}`, created_at: new Date().toISOString() }, ...prev]);
+      setTrackCounts((prev) => ({ ...prev, [room.id]: (prev[room.id] ?? 0) + 1 }));
     }
   };
 
   const removeSong = async (track: PlaylistTrack) => {
     await supabase.from('playlist_tracks').delete().eq('id', track.id);
     setTracks((prev) => prev.filter((t) => t.id !== track.id));
+    setTrackCounts((prev) => (activeRoom ? { ...prev, [activeRoom]: Math.max(0, (prev[activeRoom] ?? 1) - 1) } : prev));
   };
 
-  const copyStream = async (room: BotRoom) => {
-    await navigator.clipboard.writeText(buildStreamUrl(room.imvu_room_id, buyerPanel));
-    setCopied(room.id);
-    setTimeout(() => setCopied(null), 1500);
+  const createName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeRoom) return;
+    const name = nameInput.trim().toLowerCase();
+    if (!CUSTOM_NAME_RE.test(name) || CUSTOM_NAME_RESERVED.includes(name)) {
+      return setNameError('Nama 3-30 karakter: huruf kecil, angka, atau tanda -. Contoh: haise');
+    }
+    setNameError('');
+    setSavingName(true);
+    const { error: err } = await supabase.from('custom_links').insert({
+      buyer_id: user!.id,
+      room_id: activeRoom,
+      name,
+      panel: buyerPanel,
+    });
+    setSavingName(false);
+    if (err) {
+      if (/duplicate key|unique/i.test(err.message)) setNameError('Nama itu sudah dipakai. Coba nama lain.');
+      else if (/row-level security|permission/i.test(err.message)) setNameError('Database menolak. Pastikan file SQL migrasi custom_links sudah dijalankan di Supabase.');
+      else setNameError('Gagal menyimpan nama: ' + (err.message || 'Coba lagi.'));
+      return;
+    }
+    setNameInput('');
+    const room = rooms.find((r) => r.id === activeRoom);
+    await supabase.from('activity_log').insert({
+      buyer_id: user!.id, room_id: activeRoom, actor: buyer?.imvu_id ?? 'buyer',
+      message: `Link custom dibuat: ${name}.vellixao.my.id untuk ${room?.label ?? 'room'}.`,
+    });
+    loadAll();
+  };
+
+  const copyText = async (text: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(key);
+      setTimeout(() => setCopied(null), 1600);
+    } catch {
+      window.prompt('Salin link ini:', text);
+    }
   };
 
   if (!buyer) return <Spinner label="Memuat dashboard..." />;
   if (loading) return <Spinner label="Memuat room kamu..." />;
 
-  const activeRoomData = rooms.find((r) => r.id === activeRoom) ?? null;
+  const maxRooms = buyer.max_rooms;
+  const atLimit = rooms.length >= maxRooms;
+  const customRoom = customLink ? rooms.find((r) => r.id === customLink.room_id) ?? null : null;
+  const customUrl = customLink ? buildCustomLinkUrl(customLink.name, customRoom?.imvu_room_id) : '';
 
   return (
     <div className="min-h-screen" style={{ background: 'var(--bg)' }}>
-      {/* header */}
-      <header className="sticky top-0 z-40" style={{ background: 'rgba(11,14,19,0.9)', backdropFilter: 'blur(12px)', borderBottom: '1px solid var(--line)' }}>
-        <div className="max-w-6xl mx-auto px-4 sm:px-5 h-16 flex items-center justify-between">
+      {/* sticky header */}
+      <header className="sticky top-0 z-40 header-blur" style={{ borderBottom: '1px solid var(--line)' }}>
+        <div className="max-w-5xl mx-auto px-4 sm:px-5 h-14 sm:h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <VellixMark />
-            <span className="font-display font-bold tracking-wide">VELLIX</span>
-            <span className="badge ml-2 hidden md:inline-flex" style={{ background: 'rgba(45,212,167,0.1)', color: '#2dd4a7' }}>
+            <VellixMark size={28} />
+            <span className="font-display font-bold tracking-wide text-[15px] sm:text-base">VELLIX</span>
+            <span className="badge hidden sm:inline-flex" style={{ background: 'rgba(45,212,167,0.1)', color: '#2dd4a7' }}>
               <span className="pulse-dot w-1.5 h-1.5 rounded-full" style={{ background: '#2dd4a7' }} /> {buyer.plan_label}
             </span>
           </div>
-          <div className="flex items-center gap-2 sm:gap-3">
-            <span className="text-[13px] hidden md:block font-mono-ui" style={{ color: 'var(--ink-dim)' }}>{buyer.imvu_id}</span>
-            <button onClick={signOut} className="btn-ghost px-3 py-1.5 text-[12.5px] flex items-center gap-1.5">
-              <LogOut size={13} /> <span className="hidden sm:inline">Keluar</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-[12.5px] hidden md:block font-mono-ui truncate" style={{ color: 'var(--ink-dim)' }}>{buyer.imvu_id}</span>
+            <button
+              onClick={signOut}
+              className="btn-ghost px-2.5 h-9 inline-flex items-center gap-1.5 text-[12.5px]"
+              aria-label="Keluar"
+            >
+              <LogOut size={14} /> <span className="hidden sm:inline">Keluar</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 sm:px-5 py-6 sm:py-8">
-        {/* welcome strip */}
-        <div className="card grid-tex p-4 sm:p-5 mb-5 flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[12px]" style={{ color: 'var(--ink-faint)' }}>Halo, {buyer.display_name || buyer.imvu_id}</p>
-            <p className="font-display font-semibold text-[15px] sm:text-base mt-0.5">Bot siap stay di {buyer.max_rooms} room kamu.</p>
-          </div>
-          <span className="inline-flex items-center justify-center w-11 h-11 rounded-xl shrink-0" style={{ background: 'rgba(45,212,167,0.12)' }}>
-            <Music2 size={20} color="#2dd4a7" />
-          </span>
-        </div>
-
-        {/* stats */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 mb-7 sm:mb-8">
-          {[
-            { label: 'Room aktif', value: `${rooms.length} / ${buyer.max_rooms}` },
-            { label: 'Total lagu playlist', value: tracks.length ? String(tracks.length) : '—' },
-            { label: 'Status bot', value: 'Standby' },
-            { label: 'ID IMVU', value: buyer.imvu_id ?? '' },
-          ].map((s) => (
-            <div key={s.label} className="card p-4">
-              <p className="text-[11.5px] uppercase tracking-wide mb-1" style={{ color: 'var(--ink-faint)' }}>{s.label}</p>
-              <p className="font-display font-semibold text-lg truncate">{s.value}</p>
+      <PullToRefresh onRefresh={refreshAll}>
+        <main className="max-w-5xl mx-auto px-4 sm:px-5 pt-4 sm:pt-7 pb-28">
+          {/* greeting */}
+          <section className="card grid-tex p-4 sm:p-5 mb-4 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[12px] truncate" style={{ color: 'var(--ink-faint)' }}>
+                Halo, {buyer.display_name || buyer.imvu_id}
+              </p>
+              <h1 className="font-display font-semibold text-[16px] sm:text-lg mt-0.5 leading-snug">
+                {rooms.length === 0
+                  ? 'Daftarkan room pertamamu.'
+                  : `Bot jaga ${rooms.length} dari ${maxRooms} room kamu.`}
+              </h1>
             </div>
-          ))}
-        </div>
+            <div className="hidden sm:flex items-center gap-1.5 badge shrink-0" style={{ background: 'rgba(45,212,167,0.1)', color: '#2dd4a7' }}>
+              <span className="pulse-dot w-1.5 h-1.5 rounded-full" style={{ background: '#2dd4a7' }} /> Panel {buyerPanel === 'panel2' ? '2' : '1'}
+            </div>
+          </section>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* stats */}
+          <section className="grid grid-cols-2 md:grid-cols-4 gap-2.5 mb-6">
+            {[
+              { label: 'Room aktif', value: `${rooms.length}/${maxRooms}`, icon: Radio },
+              { label: 'Lagu playlist', value: String(totalTracks), icon: ListChecks },
+              { label: 'Link custom', value: customLink ? customLink.name : '—', icon: Link2 },
+              { label: 'ID IMVU', value: buyer.imvu_id ?? '—', icon: Activity },
+            ].map((s) => (
+              <div key={s.label} className="card p-3.5 sm:p-4 flex items-start justify-between gap-2 min-w-0">
+                <div className="min-w-0">
+                  <p className="text-[11px] uppercase tracking-wide mb-1" style={{ color: 'var(--ink-faint)' }}>{s.label}</p>
+                  <p className="font-display font-semibold text-[15px] sm:text-base truncate font-mono-ui">{s.value}</p>
+                </div>
+                <s.icon size={15} color="#2dd4a7" className="shrink-0 mt-0.5 opacity-80" />
+              </div>
+            ))}
+          </section>
+
           {/* rooms */}
-          <div className="lg:col-span-2">
-            <div className="flex items-center justify-between mb-4 gap-2">
-              <h2 className="font-display font-semibold text-base sm:text-lg flex items-center gap-2">
-                <Radio size={18} color="#2dd4a7" /> Room kamu
+          <section>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-display font-semibold text-[15px] sm:text-base flex items-center gap-2">
+                <Radio size={17} color="#2dd4a7" /> Room kamu
               </h2>
               <button
-                onClick={() => setShowAddRoom(true)}
-                disabled={rooms.length >= buyer.max_rooms}
-                className="btn-primary px-3.5 py-2 text-[13px] flex items-center gap-1.5"
+                onClick={() => { setAddError(''); setShowAddRoom(true); }}
+                disabled={atLimit}
+                className="btn-ghost px-3 py-1.5 text-[12.5px] hidden sm:inline-flex items-center gap-1.5"
               >
-                <Plus size={15} /> Tambah room
+                <Plus size={14} /> Tambah room
               </button>
             </div>
 
-            {showAddRoom && (
-              <form onSubmit={addRoom} className="card p-5 mb-4 rise">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="font-display font-semibold text-sm">Room baru</h3>
-                  <button type="button" onClick={() => setShowAddRoom(false)} style={{ color: 'var(--ink-faint)' }}><X size={16} /></button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
-                  <div>
-                    <label className="block text-[12.5px] mb-1.5" style={{ color: 'var(--ink-dim)' }}>Nama panggilan (opsional)</label>
-                    <input className="input w-full px-3 py-2 text-sm" placeholder="room1" value={newLabel} onChange={(e) => setNewLabel(e.target.value)} />
-                  </div>
-                  <div>
-                    <label className="block text-[12.5px] mb-1.5" style={{ color: 'var(--ink-dim)' }}>ID room IMVU</label>
-                    <input className="input w-full px-3 py-2 text-sm font-mono-ui" placeholder="123456-1" value={newRoomId} onChange={(e) => setNewRoomId(e.target.value)} />
-                  </div>
-                </div>
-                {addError && <p className="text-[13px] mb-3 px-3 py-2 rounded-lg" style={{ background: 'rgba(224,90,90,0.1)', color: '#e05a5a' }}>{addError}</p>}
-                <button type="submit" disabled={adding} className="btn-primary w-full sm:w-auto px-5 py-2 text-sm flex items-center justify-center gap-2">
-                  {adding ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
-                  {adding ? 'Menyimpan...' : 'Daftarkan room'}
-                </button>
-              </form>
-            )}
-
-            {rooms.length === 0 && !showAddRoom ? (
+            {rooms.length === 0 ? (
               <EmptyState
                 icon={<Radio size={20} />}
                 title="Belum ada room"
                 body="Daftarkan room IMVU pertamamu. Bot akan stay di sana dan memutar playlist yang kamu atur di sini."
                 action={
-                  <button onClick={() => setShowAddRoom(true)} className="btn-primary px-5 py-2 text-sm flex items-center gap-1.5">
+                  <button onClick={() => { setAddError(''); setShowAddRoom(true); }} className="btn-primary px-5 py-2.5 text-sm flex items-center gap-1.5">
                     <Plus size={15} /> Tambah room pertama
                   </button>
                 }
               />
             ) : (
-              <div className="space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {rooms.map((room) => (
-                  <div
+                  <button
                     key={room.id}
-                    className="card card-hover p-4 cursor-pointer"
-                    style={activeRoom === room.id ? { borderColor: 'var(--accent-dim)' } : undefined}
-                    onClick={() => setActiveRoom(activeRoom === room.id ? null : room.id)}
+                    type="button"
+                    onClick={() => { setSongError(''); setNameError(''); setActiveRoom(room.id); }}
+                    className="card card-hover p-4 text-left w-full flex items-center gap-3"
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="font-display font-semibold text-[15px]">{room.label}</span>
-                          <span className="badge" style={{ background: 'var(--bg)', color: 'var(--ink-faint)', border: '1px solid var(--line)' }}>
-                            <span className="pulse-dot w-1.5 h-1.5 rounded-full" style={{ background: room.playlist_enabled ? '#2dd4a7' : 'var(--ink-faint)' }} />
-                            {room.playlist_enabled ? 'playlist ON' : 'playlist OFF'}
-                          </span>
-                        </div>
-                        <p className="text-[12.5px] font-mono-ui truncate" style={{ color: 'var(--ink-faint)' }}>ID room: {room.imvu_room_id}</p>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0 sm:flex-wrap sm:justify-end" onClick={(e) => e.stopPropagation()}>
-                        <button
-                          onClick={() => copyStream(room)}
-                          title="Salin link stream"
-                          className="btn-ghost px-2.5 py-1.5 text-[12px] flex items-center gap-1 min-h-[32px]"
-                        >
-                          {copied === room.id ? <Check size={13} color="#2dd4a7" /> : <Copy size={13} />}
-                          <span className="hidden min-[420px]:inline">{copied === room.id ? 'Tersalin' : 'Stream'}</span>
-                          <span className="min-[420px]:hidden">Link</span>
-                        </button>
-                        <button onClick={() => togglePlaylist(room)} className="btn-ghost px-2.5 py-1.5 text-[12px] min-h-[32px]">
-                          {room.playlist_enabled ? 'Matikan' : 'Nyalakan'}
-                        </button>
-                        <button onClick={() => removeRoom(room)} title="Hapus room" className="btn-ghost px-2.5 py-1.5 min-h-[32px]" style={{ color: '#e05a5a' }}>
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+                    <span
+                      className="inline-flex items-center justify-center w-10 h-10 rounded-xl shrink-0"
+                      style={{ background: room.playlist_enabled ? 'rgba(45,212,167,0.12)' : 'var(--bg-hover)' }}
+                    >
+                      <Radio size={17} color={room.playlist_enabled ? '#2dd4a7' : 'var(--ink-faint)'} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-2">
+                        <span className="font-display font-semibold text-[14.5px] truncate">{room.label}</span>
+                        <span className="badge shrink-0" style={{ background: 'var(--bg)', color: room.playlist_enabled ? '#2dd4a7' : 'var(--ink-faint)', border: '1px solid var(--line)' }}>
+                          {room.playlist_enabled ? 'ON' : 'OFF'}
+                        </span>
+                      </span>
+                      <span className="block text-[12px] font-mono-ui truncate mt-0.5" style={{ color: 'var(--ink-faint)' }}>
+                        {room.imvu_room_id} • {trackCounts[room.id] ?? 0} lagu
+                      </span>
+                    </span>
+                    <ChevronRight size={17} style={{ color: 'var(--ink-faint)' }} className="shrink-0" />
+                  </button>
                 ))}
               </div>
             )}
-
-            {/* playlist editor */}
-            {activeRoomData && (
-              <div className="card p-5 mt-6 rise">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="font-display font-semibold text-sm flex items-center gap-2">
-                    <ListMusic size={16} color="#2dd4a7" /> Playlist — {activeRoomData.label}
-                  </h3>
-                  <span className="text-[12px]" style={{ color: 'var(--ink-faint)' }}>{tracks.length} lagu</span>
-                </div>
-
-                <form onSubmit={addSong} className="flex gap-2 mb-4">
-                  <input
-                    className="input flex-1 px-3.5 py-2 text-sm"
-                    placeholder="Judul lagu atau link YouTube"
-                    value={songInput}
-                    onChange={(e) => setSongInput(e.target.value)}
-                  />
-                  <button type="submit" disabled={addingSong || !songInput.trim()} className="btn-primary px-4 py-2 text-sm flex items-center gap-1.5">
-                    {addingSong ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Tambah
-                  </button>
-                </form>
-                {songError && <p className="text-[13px] mb-3 px-3 py-2 rounded-lg" style={{ background: 'rgba(224,90,90,0.1)', color: '#e05a5a' }}>{songError}</p>}
-
-                {tracksLoading ? (
-                  <Spinner label="Memuat lagu..." />
-                ) : tracks.length === 0 ? (
-                  <p className="text-[13px] py-6 text-center" style={{ color: 'var(--ink-faint)' }}>
-                    Playlist kosong. Tambah judul lagu — bot akan memutarnya kalau tidak ada yang request.
-                  </p>
-                ) : (
-                  <ul className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
-                    {tracks.map((t, i) => (
-                      <li key={t.id} className="flex items-center gap-3 px-3 py-2 rounded-lg group" style={{ background: 'var(--bg)' }}>
-                        <span className="font-mono-ui text-[12px] w-6 text-right" style={{ color: 'var(--ink-faint)' }}>{i + 1}</span>
-                        <span className="text-[13.5px] flex-1 truncate">{t.title}</span>
-                        <button
-                          onClick={() => removeSong(t)}
-                          className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded"
-                          style={{ color: 'var(--ink-faint)' }}
-                          title="Hapus dari playlist"
-                        >
-                          <X size={14} />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-          </div>
+          </section>
 
           {/* activity */}
-          <aside>
-            <h2 className="font-display font-semibold text-lg flex items-center gap-2 mb-4">
-              <Activity size={18} color="#2dd4a7" /> Aktivitas
+          <section className="mt-8">
+            <h2 className="font-display font-semibold text-[15px] sm:text-base flex items-center gap-2 mb-3">
+              <Activity size={17} color="#2dd4a7" /> Aktivitas terakhir
             </h2>
             {activity.length === 0 ? (
-              <p className="text-[13px]" style={{ color: 'var(--ink-faint)' }}>Belum ada aktivitas tercatat.</p>
+              <p className="text-[13px] card p-5" style={{ color: 'var(--ink-faint)' }}>Belum ada aktivitas tercatat.</p>
             ) : (
-              <ul className="space-y-0">
+              <ul className="card p-4 sm:p-5 space-y-0">
                 {activity.map((a, i) => (
-                  <li key={a.id} className="relative pl-6 pb-5" style={{ borderLeft: i < activity.length - 1 ? '1px solid var(--line)' : 'none', marginLeft: 6 }}>
-                    <span
-                      className="absolute w-2 h-2 rounded-full pulse-dot"
-                      style={{ background: a.actor === 'admin' ? '#e0a83a' : '#2dd4a7', left: -4.5, top: 5 }}
-                    />
+                  <li key={a.id} className="relative pl-6 pb-4 last:pb-0" style={{ borderLeft: i < activity.length - 1 ? '1px solid var(--line)' : 'none', marginLeft: 6 }}>
+                    <span className="absolute w-2 h-2 rounded-full" style={{ background: a.actor === 'admin' ? '#e0a83a' : '#2dd4a7', left: -4.5, top: 5 }} />
                     <p className="text-[13px] leading-snug">{a.message}</p>
-                    <p className="text-[11.5px] mt-1 font-mono-ui" style={{ color: 'var(--ink-faint)' }}>
+                    <p className="text-[11.5px] mt-0.5 font-mono-ui" style={{ color: 'var(--ink-faint)' }}>
                       {a.actor} • {timeAgo(a.created_at)}
                     </p>
                   </li>
                 ))}
               </ul>
             )}
-          </aside>
-        </div>
-      </main>
+          </section>
+        </main>
+      </PullToRefresh>
+
+      {/* floating action button */}
+      {!atLimit && (
+        <button
+          type="button"
+          className="fab"
+          onClick={() => { setAddError(''); setShowAddRoom(true); }}
+          aria-label="Tambah room"
+          title={atLimit ? `Batas ${maxRooms} room tercapai` : 'Tambah room'}
+        >
+          <Plus size={24} strokeWidth={2.4} />
+        </button>
+      )}
+
+      {/* bottom sheet: tambah room */}
+      <BottomSheet open={showAddRoom} onClose={() => setShowAddRoom(false)} title="Tambah room">
+        <form onSubmit={addRoom} className="space-y-3">
+          <div>
+            <label className="block text-[12.5px] mb-1.5" style={{ color: 'var(--ink-dim)' }}>Nama panggilan (opsional)</label>
+            <input
+              className="input w-full px-3.5 py-2.5 text-sm"
+              placeholder="room1"
+              value={newLabel}
+              onChange={(e) => setNewLabel(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="block text-[12.5px] mb-1.5" style={{ color: 'var(--ink-dim)' }}>ID room IMVU atau link room</label>
+            <input
+              className="input w-full px-3.5 py-2.5 text-sm font-mono-ui"
+              placeholder="123456-1"
+              value={newRoomId}
+              onChange={(e) => setNewRoomId(e.target.value)}
+              autoCapitalize="off"
+              autoCorrect="off"
+            />
+          </div>
+          {addError && (
+            <p className="text-[13px] px-3 py-2 rounded-lg" style={{ background: 'rgba(224,90,90,0.1)', color: '#e05a5a' }}>{addError}</p>
+          )}
+          <button type="submit" disabled={adding} className="btn-primary w-full px-5 py-2.5 text-sm flex items-center justify-center gap-2">
+            {adding ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
+            {adding ? 'Menyimpan...' : 'Daftarkan room'}
+          </button>
+          <p className="text-[12px] text-center" style={{ color: 'var(--ink-faint)' }}>
+            Sisa slot: {Math.max(0, maxRooms - rooms.length)} dari {maxRooms} room.
+          </p>
+        </form>
+      </BottomSheet>
+
+      {/* bottom sheet: detail room */}
+      <BottomSheet open={Boolean(activeRoomData)} onClose={() => setActiveRoom(null)} title={activeRoomData ? activeRoomData.label : 'Room'}>
+        {activeRoomData && (
+          <div className="space-y-5">
+            {/* stream link */}
+            <div className="rounded-xl p-3.5" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-[11px] uppercase tracking-wide" style={{ color: 'var(--ink-faint)' }}>Link stream room</span>
+                <button
+                  onClick={() => copyText(buildStreamUrl(activeRoomData.imvu_room_id, buyerPanel), activeRoomData.id)}
+                  className="btn-ghost px-2.5 py-1.5 text-[12px] inline-flex items-center gap-1.5"
+                >
+                  {copied === activeRoomData.id ? <Check size={13} color="#2dd4a7" /> : <Copy size={13} />}
+                  {copied === activeRoomData.id ? 'Tersalin' : 'Salin'}
+                </button>
+              </div>
+              <p className="text-[12px] font-mono-ui break-all leading-relaxed" style={{ color: 'var(--ink-dim)' }}>
+                {buildStreamUrl(activeRoomData.imvu_room_id, buyerPanel)}
+              </p>
+            </div>
+
+            {/* playlist switch */}
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[13.5px] font-medium">Playlist otomatis</p>
+                <p className="text-[12px]" style={{ color: 'var(--ink-faint)' }}>Putar playlist saat tidak ada request.</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={activeRoomData.playlist_enabled}
+                aria-label="Playlist otomatis"
+                className="switch"
+                data-on={activeRoomData.playlist_enabled}
+                onClick={() => togglePlaylist(activeRoomData)}
+              />
+            </div>
+
+            {/* custom name */}
+            <div className="rounded-xl p-3.5" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+              <div className="flex items-center gap-2 mb-2">
+                <Link2 size={14} color="#2dd4a7" />
+                <span className="text-[13px] font-medium">Nama link custom</span>
+                <span className="text-[11px] ml-auto" style={{ color: 'var(--ink-faint)' }}>sekali buat, terkunci</span>
+              </div>
+              {buyerPanel === 'panel2' ? (
+                <p className="text-[12.5px]" style={{ color: 'var(--ink-faint)' }}>
+                  Nama link custom hanya tersedia untuk Panel 1.
+                </p>
+              ) : customLink ? (
+                <div>
+                  <div className="flex items-center gap-2">
+                    <p className="text-[12px] font-mono-ui break-all flex-1 leading-relaxed" style={{ color: '#2dd4a7' }}>
+                      {customUrl}
+                    </p>
+                    <button
+                      onClick={() => copyText(customUrl, 'custom')}
+                      className="btn-ghost px-2.5 py-1.5 text-[12px] inline-flex items-center gap-1.5 shrink-0"
+                    >
+                      {copied === 'custom' ? <Check size={13} color="#2dd4a7" /> : <Copy size={13} />}
+                      {copied === 'custom' ? 'Tersalin' : 'Salin'}
+                    </button>
+                  </div>
+                  <p className="mt-2 text-[12px] flex items-center gap-1.5" style={{ color: 'var(--ink-faint)' }}>
+                    <Lock size={12} /> Nama "{customLink.name}" tidak bisa diganti lagi.
+                    {customRoom && customRoom.id !== activeRoomData.id ? ` Link ini untuk room ${customRoom.label}.` : ''}
+                  </p>
+                </div>
+              ) : (
+                <form onSubmit={createName} className="space-y-2.5">
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 flex items-center input px-3 py-2 min-w-0">
+                      <input
+                        className="bg-transparent outline-none text-[13px] font-mono-ui min-w-0 flex-1"
+                        placeholder="nama-kamu"
+                        value={nameInput}
+                        onChange={(e) => setNameInput(e.target.value.toLowerCase())}
+                        autoCapitalize="off"
+                        autoCorrect="off"
+                      />
+                      <span className="text-[11.5px] font-mono-ui shrink-0 ml-1" style={{ color: 'var(--ink-faint)' }}>.vellixao.my.id</span>
+                    </div>
+                    <button type="submit" disabled={savingName || !nameInput.trim()} className="btn-primary px-3.5 py-2 text-[12.5px] shrink-0 inline-flex items-center gap-1.5">
+                      {savingName ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} Buat
+                    </button>
+                  </div>
+                  {nameError && (
+                    <p className="text-[12.5px] px-3 py-2 rounded-lg" style={{ background: 'rgba(224,90,90,0.1)', color: '#e05a5a' }}>{nameError}</p>
+                  )}
+                  <p className="text-[11.5px]" style={{ color: 'var(--ink-faint)' }}>
+                    Link langsung aktif: https://nama.vellixao.my.id/{activeRoomData.imvu_room_id}.mp3. Nama tidak bisa diubah setelah dibuat.
+                  </p>
+                </form>
+              )}
+            </div>
+
+            {/* playlist */}
+            <div>
+              <div className="flex items-center justify-between mb-2.5">
+                <h3 className="font-display font-semibold text-[14px] flex items-center gap-2">
+                  <ListMusic size={15} color="#2dd4a7" /> Playlist
+                </h3>
+                <span className="text-[12px]" style={{ color: 'var(--ink-faint)' }}>{tracks.length} lagu</span>
+              </div>
+              <form onSubmit={addSong} className="flex gap-2 mb-3">
+                <input
+                  className="input flex-1 min-w-0 px-3.5 py-2.5 text-sm"
+                  placeholder="Judul lagu atau link YouTube"
+                  value={songInput}
+                  onChange={(e) => setSongInput(e.target.value)}
+                />
+                <button type="submit" disabled={addingSong || !songInput.trim()} className="btn-primary px-3.5 py-2.5 text-[13px] flex items-center gap-1.5 shrink-0">
+                  {addingSong ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Tambah
+                </button>
+              </form>
+              {songError && (
+                <p className="text-[12.5px] mb-3 px-3 py-2 rounded-lg" style={{ background: 'rgba(224,90,90,0.1)', color: '#e05a5a' }}>{songError}</p>
+              )}
+              {tracksLoading ? (
+                <Spinner label="Memuat lagu..." />
+              ) : tracks.length === 0 ? (
+                <p className="text-[13px] py-5 text-center rounded-xl" style={{ color: 'var(--ink-faint)', background: 'var(--bg)' }}>
+                  Playlist kosong. Bot memutar lagu dari sini kalau tidak ada yang request.
+                </p>
+              ) : (
+                <ul className="space-y-1.5 max-h-72 overflow-y-auto pr-0.5">
+                  {tracks.map((t, i) => (
+                    <li key={t.id} className="flex items-center gap-3 px-3 py-2 rounded-lg" style={{ background: 'var(--bg)' }}>
+                      <span className="font-mono-ui text-[12px] w-5 text-right shrink-0" style={{ color: 'var(--ink-faint)' }}>{i + 1}</span>
+                      <span className="text-[13px] flex-1 truncate">{t.title}</span>
+                      <button
+                        onClick={() => removeSong(t)}
+                        className="p-1.5 rounded shrink-0"
+                        style={{ color: 'var(--ink-faint)' }}
+                        title="Hapus dari playlist"
+                        aria-label={`Hapus ${t.title}`}
+                      >
+                        <X size={14} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!activeRoomData.playlist_enabled && (
+                <p className="mt-2.5 text-[12px]" style={{ color: 'var(--ink-faint)' }}>
+                  Playlist sedang OFF. Nyalakan sakelar di atas agar lagu di sini diputar bot.
+                </p>
+              )}
+            </div>
+
+            <button
+              onClick={() => removeRoom(activeRoomData)}
+              className="btn-ghost w-full px-4 py-2.5 text-[13px] flex items-center justify-center gap-2"
+              style={{ color: '#e05a5a' }}
+            >
+              <Trash2 size={14} /> Hapus room
+            </button>
+            <button
+              onClick={refreshAll}
+              className="btn-ghost w-full px-4 py-2.5 text-[13px] flex items-center justify-center gap-2"
+              style={{ color: 'var(--ink-dim)' }}
+            >
+              <RefreshCw size={14} /> Segarkan data
+            </button>
+          </div>
+        )}
+      </BottomSheet>
     </div>
   );
 }

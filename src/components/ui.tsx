@@ -1,4 +1,5 @@
-import { Zap, Radio, ListMusic, MessageSquare, Layers, ShieldCheck, Clock, CloudRain } from 'lucide-react';
+import { Zap, Radio, ListMusic, MessageSquare, Layers, ShieldCheck, Clock, CloudRain, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 export function GoogleLogo({ size = 18 }: { size?: number }) {
@@ -131,6 +132,83 @@ export function EmptyState({ icon, title, body, action }: { icon: ReactNode; tit
       <h3 className="font-display font-semibold text-[15px] mb-1">{title}</h3>
       <p className="text-[13.5px] max-w-sm mb-4" style={{ color: 'var(--ink-dim)' }}>{body}</p>
       {action}
+    </div>
+  );
+}
+
+export function BottomSheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+  return (
+    <div className="sheet-root" role="dialog" aria-modal="true" aria-label={title}>
+      <button type="button" className="sheet-backdrop" aria-label="Tutup" onClick={onClose} />
+      <div className="sheet-panel">
+        <span className="sheet-grip" aria-hidden />
+        <div className="sheet-head">
+          <h2 className="font-display font-semibold text-[15px]">{title}</h2>
+          <button type="button" onClick={onClose} className="btn-ghost w-8 h-8 inline-flex items-center justify-center" aria-label="Tutup">
+            <X size={15} />
+          </button>
+        </div>
+        <div className="sheet-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export function PullToRefresh({ onRefresh, children }: { onRefresh: () => Promise<void>; children: ReactNode }) {
+  const [pull, setPull] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const startY = useRef<number | null>(null);
+  const pulling = useRef(false);
+  const MAX_PULL = 84;
+
+  const onTouchStart = (e: React.TouchEvent) => {
+    if (refreshing || window.scrollY > 0) return;
+    startY.current = e.touches[0].clientY;
+    pulling.current = false;
+  };
+  const onTouchMove = (e: React.TouchEvent) => {
+    if (refreshing || startY.current === null) return;
+    const dy = e.touches[0].clientY - startY.current;
+    if (dy <= 0 || window.scrollY > 0) { setPull(0); return; }
+    pulling.current = true;
+    setPull(Math.min(MAX_PULL, dy * 0.45));
+  };
+  const onTouchEnd = async () => {
+    if (startY.current === null) return;
+    const shouldRefresh = pulling.current && pull > 44;
+    startY.current = null;
+    pulling.current = false;
+    if (!shouldRefresh) { setPull(0); return; }
+    setRefreshing(true);
+    setPull(44);
+    try { await onRefresh(); } finally {
+      setRefreshing(false);
+      setPull(0);
+    }
+  };
+
+  return (
+    <div onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}>
+      <div className="ptr-indicator" style={{ height: pull, opacity: pull > 4 ? 1 : 0 }} aria-live="polite">
+        <span className={refreshing ? 'ptr-spin' : ''} aria-hidden />
+        <span>{refreshing ? 'Menyegarkan...' : pull > 44 ? 'Lepas untuk segarkan' : 'Tarik untuk segarkan'}</span>
+      </div>
+      <div style={{ transform: pull ? `translateY(${pull}px)` : undefined, transition: pulling.current ? 'none' : 'transform 180ms ease' }}>
+        {children}
+      </div>
     </div>
   );
 }
