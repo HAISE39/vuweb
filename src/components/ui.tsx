@@ -22,7 +22,7 @@ export function EqualizerBars({ bars = 5, playing = true }: { bars?: number; pla
           className="w-[3px] rounded-sm"
           style={{
             height: playing ? undefined : '6px',
-            background: '#2dd4a7',
+            background: '#3b9cff',
             opacity: playing ? undefined : 0.4,
             animation: playing ? `eq 900ms ease-in-out ${i * 140}ms infinite alternate` : 'none',
           }}
@@ -37,10 +37,10 @@ export function VellixMark({ size = 30 }: { size?: number }) {
   return (
     <span
       className="inline-flex items-center justify-center rounded-lg"
-      style={{ width: size, height: size, background: 'rgba(45,212,167,0.12)', border: '1px solid rgba(45,212,167,0.3)' }}
+      style={{ width: size, height: size, background: 'rgba(59,156,255,0.12)', border: '1px solid rgba(59,156,255,0.3)' }}
     >
       <svg width={size * 0.55} height={size * 0.55} viewBox="0 0 24 24" fill="none">
-        <path d="M4 5l8 14L20 5" stroke="#2dd4a7" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M4 5l8 14L20 5" stroke="#3b9cff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </span>
   );
@@ -49,7 +49,7 @@ export function VellixMark({ size = 30 }: { size?: number }) {
 export function StatusBadge({ status }: { status: 'pending' | 'approved' | 'rejected' }) {
   const map = {
     pending: { label: 'Menunggu konfirmasi', color: '#e0a83a', bg: 'rgba(224,168,58,0.12)', icon: Clock },
-    approved: { label: 'Disetujui', color: '#2dd4a7', bg: 'rgba(45,212,167,0.12)', icon: ShieldCheck },
+    approved: { label: 'Disetujui', color: '#3b9cff', bg: 'rgba(59,156,255,0.12)', icon: ShieldCheck },
     rejected: { label: 'Ditolak', color: '#e05a5a', bg: 'rgba(224,90,90,0.12)', icon: CloudRain },
   } as const;
   const s = map[status];
@@ -98,8 +98,8 @@ export function FeatureGrid() {
         const Icon = featureIcons[i % featureIcons.length];
         return (
           <div key={f.title} className="card card-hover p-5 rise" style={{ animationDelay: `${i * 60}ms` }}>
-            <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg mb-4" style={{ background: 'rgba(45,212,167,0.1)' }}>
-              <Icon size={18} color="#2dd4a7" />
+            <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg mb-4" style={{ background: 'rgba(59,156,255,0.1)' }}>
+              <Icon size={18} color="#3b9cff" />
             </span>
             <h3 className="font-display font-semibold text-[15px] mb-1.5" style={{ letterSpacing: '0.01em' }}>{f.title}</h3>
             <p className="text-[13.5px] leading-relaxed" style={{ color: 'var(--ink-dim)' }}>{f.body}</p>

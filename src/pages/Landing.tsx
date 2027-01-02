@@ -92,12 +92,12 @@ export default function Landing() {
       <section className="grid-tex relative overflow-hidden">
         <div
           className="absolute pointer-events-none"
-          style={{ top: '-30%', left: '50%', transform: 'translateX(-50%)', width: 700, height: 500, background: 'radial-gradient(ellipse, rgba(45,212,167,0.13) 0%, transparent 65%)' }}
+          style={{ top: '-30%', left: '50%', transform: 'translateX(-50%)', width: 700, height: 500, background: 'radial-gradient(ellipse, rgba(59,156,255,0.13) 0%, transparent 65%)' }}
         />
         <div className="max-w-6xl mx-auto px-4 sm:px-5 pt-14 pb-16 md:pt-28 md:pb-24 relative">
           <div className="max-w-2xl">
-            <span className="badge mb-5 md:mb-6 rise" style={{ background: 'rgba(45,212,167,0.1)', color: '#2dd4a7', border: '1px solid rgba(45,212,167,0.25)' }}>
-              <span className="pulse-dot w-1.5 h-1.5 rounded-full" style={{ background: '#2dd4a7' }} />
+            <span className="badge mb-5 md:mb-6 rise" style={{ background: 'rgba(59,156,255,0.1)', color: '#3b9cff', border: '1px solid rgba(59,156,255,0.25)' }}>
+              <span className="pulse-dot w-1.5 h-1.5 rounded-full" style={{ background: '#3b9cff' }} />
               Bot musik IMVU — siap stay di 5 room kamu
             </span>
             <h1 className="font-display font-bold text-[2.15rem] leading-[1.12] sm:text-5xl md:text-6xl md:leading-[1.08] tracking-tight rise" style={{ animationDelay: '60ms' }}>
@@ -129,7 +129,7 @@ export default function Landing() {
           {/* mock terminal card */}
           <div
             className="card mt-12 md:mt-16 overflow-hidden rise lg:ml-auto lg:max-w-xl"
-            style={{ animationDelay: '260ms', boxShadow: '0 24px 60px -30px rgba(45,212,167,0.35), 0 0 0 1px rgba(45,212,167,0.12)' }}
+            style={{ animationDelay: '260ms', boxShadow: '0 24px 60px -30px rgba(59,156,255,0.35), 0 0 0 1px rgba(59,156,255,0.12)' }}
           >
             <div className="flex items-center gap-1.5 px-4 py-3" style={{ borderBottom: '1px solid var(--line)' }}>
               <span className="w-2.5 h-2.5 rounded-full" style={{ background: '#3a4353' }} />
@@ -138,7 +138,7 @@ export default function Landing() {
               <span className="ml-3 text-[12px] font-mono-ui hidden sm:inline" style={{ color: 'var(--ink-faint)' }}>room — imvu chat</span>
               <span className="ml-auto flex items-center gap-2">
                 <EqualizerBars bars={4} />
-                <span className="text-[11.5px] font-mono-ui" style={{ color: '#2dd4a7' }}>on air</span>
+                <span className="text-[11.5px] font-mono-ui" style={{ color: '#3b9cff' }}>on air</span>
               </span>
             </div>
             <div className="p-4 sm:p-5 md:p-6 space-y-2.5 font-mono-ui text-[12px] sm:text-[12.5px] md:text-[13px]">
@@ -151,20 +151,20 @@ export default function Landing() {
                 { who: 'Ken', text: 'Lanjut ke lagu berikutnya.', me: true },
               ].map((l, i) => (
                 <div key={i} className="flex gap-2.5 sm:gap-3 rise" style={{ animationDelay: `${300 + i * 90}ms` }}>
-                  <span className="shrink-0" style={{ color: l.who === 'Ken' ? '#2dd4a7' : 'var(--ink-faint)' }}>{l.who}</span>
+                  <span className="shrink-0" style={{ color: l.who === 'Ken' ? '#3b9cff' : 'var(--ink-faint)' }}>{l.who}</span>
                   <span style={{ color: l.who === 'Ken' ? 'var(--ink)' : 'var(--ink-dim)' }}>{l.text}</span>
                 </div>
               ))}
             </div>
             {/* now playing bar */}
             <div className="px-4 sm:px-5 py-3.5 flex items-center gap-3" style={{ borderTop: '1px solid var(--line)', background: 'var(--bg)' }}>
-              <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg shrink-0" style={{ background: 'rgba(45,212,167,0.12)' }}>
-                <Music2 size={16} color="#2dd4a7" />
+              <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg shrink-0" style={{ background: 'rgba(59,156,255,0.12)' }}>
+                <Music2 size={16} color="#3b9cff" />
               </span>
               <div className="min-w-0 flex-1">
                 <p className="text-[13px] font-medium truncate">lofi hip hop radio</p>
                 <div className="mt-1.5 h-1 rounded-full overflow-hidden" style={{ background: 'var(--line)' }}>
-                  <div className="h-full rounded-full" style={{ width: '42%', background: '#2dd4a7' }} />
+                  <div className="h-full rounded-full" style={{ width: '42%', background: '#3b9cff' }} />
                 </div>
               </div>
               <EqualizerBars bars={3} />
@@ -179,7 +179,7 @@ export default function Landing() {
               { icon: Users, big: '24/7', small: 'bot stay di room' },
             ].map((s) => (
               <div key={s.small} className="card p-3 sm:p-4 text-center">
-                <s.icon size={15} color="#2dd4a7" className="mx-auto mb-1.5" />
+                <s.icon size={15} color="#3b9cff" className="mx-auto mb-1.5" />
                 <p className="font-display font-bold text-lg sm:text-xl leading-none neon-text">{s.big}</p>
                 <p className="text-[11px] mt-1" style={{ color: 'var(--ink-faint)' }}>{s.small}</p>
               </div>
@@ -202,7 +202,7 @@ export default function Landing() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3">
           {commands.map((c) => (
             <div key={c.cmd} className="card card-hover px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-4">
-              <code className="font-mono-ui text-[12.5px] md:text-[13px]" style={{ color: '#2dd4a7' }}>{c.cmd}</code>
+              <code className="font-mono-ui text-[12.5px] md:text-[13px]" style={{ color: '#3b9cff' }}>{c.cmd}</code>
               <span className="text-[12.5px] md:text-[13px] sm:text-right" style={{ color: 'var(--ink-dim)' }}>{c.desc}</span>
             </div>
           ))}
@@ -224,7 +224,7 @@ export default function Landing() {
           ].map((s) => (
             <div key={s.n} className="card p-5 md:p-6 relative overflow-hidden">
               <span className="font-display font-bold text-5xl absolute -top-1 right-3 opacity-[0.06]" aria-hidden>{s.n}</span>
-              <s.icon size={20} color="#2dd4a7" className="mb-4" />
+              <s.icon size={20} color="#3b9cff" className="mb-4" />
               <h3 className="font-display font-semibold text-[15px] mb-2">{s.title}</h3>
               <p className="text-[13.5px] leading-relaxed" style={{ color: 'var(--ink-dim)' }}>{s.body}</p>
             </div>
@@ -237,9 +237,9 @@ export default function Landing() {
         <div className="card grid-tex p-7 sm:p-10 md:p-12 text-center relative overflow-hidden">
           <div
             className="absolute pointer-events-none inset-x-0 -top-24 h-48"
-            style={{ background: 'radial-gradient(ellipse at center, rgba(45,212,167,0.12), transparent 70%)' }}
+            style={{ background: 'radial-gradient(ellipse at center, rgba(59,156,255,0.12), transparent 70%)' }}
           />
-          <Radio size={22} color="#2dd4a7" className="mx-auto mb-4" />
+          <Radio size={22} color="#3b9cff" className="mx-auto mb-4" />
           <h2 className="font-display font-bold text-[1.4rem] sm:text-2xl md:text-3xl tracking-tight mb-3">Radio room kamu siap dipasangi lagu?</h2>
           <p className="text-[14px] max-w-md mx-auto mb-7" style={{ color: 'var(--ink-dim)' }}>
             Masuk dengan Google, daftarkan ID IMVU kamu, dan biarkan VELLIX yang urus musik room kamu mulai hari ini.

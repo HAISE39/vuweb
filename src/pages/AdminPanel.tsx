@@ -193,7 +193,7 @@ export default function AdminPanel() {
                   key={f}
                   onClick={() => setFilter(f)}
                   className="btn-ghost px-3 py-1.5 text-[12.5px] capitalize"
-                  style={filter === f ? { borderColor: 'var(--accent-dim)', color: '#2dd4a7' } : { color: 'var(--ink-dim)' }}
+                  style={filter === f ? { borderColor: 'var(--accent-dim)', color: '#3b9cff' } : { color: 'var(--ink-dim)' }}
                 >
                   {f === 'all' ? 'Semua' : f}
                 </button>
@@ -228,7 +228,7 @@ export default function AdminPanel() {
                           {r.email} • ID IMVU: {r.imvu_id ?? '—'} • {r.room_count}/{r.max_rooms} room • {PANEL_LABELS[r.panel ?? 'panel1']}
                         </p>
                         <p className="text-[12.5px] mt-1 flex items-center gap-1.5 flex-wrap" style={{ color: 'var(--ink-dim)' }}>
-                          <Link2 size={12} color="#2dd4a7" />
+                          <Link2 size={12} color="#3b9cff" />
                           {links[r.id] ? (
                             <span className="font-mono-ui">{links[r.id].name}.vellixao.my.id</span>
                           ) : (
@@ -257,7 +257,7 @@ export default function AdminPanel() {
                               <div key={s.room_id} className="text-[12px] rounded-lg px-2.5 py-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
                                 <span className="font-medium">{s.label || 'room'}</span>
                                 <span className="font-mono-ui" style={{ color: 'var(--ink-faint)' }}>{s.imvu_room_id}</span>
-                                <span className="ml-auto" style={{ color: s.playlist_enabled ? '#2dd4a7' : 'var(--ink-faint)' }}>
+                                <span className="ml-auto" style={{ color: s.playlist_enabled ? '#3b9cff' : 'var(--ink-faint)' }}>
                                   {s.playlist_enabled ? 'ON' : 'OFF'}
                                 </span>
                                 <span className="w-full text-[11.5px]" style={{ color: 'var(--ink-faint)' }}>
@@ -315,7 +315,7 @@ export default function AdminPanel() {
 
           <aside>
             <h2 className="font-display font-semibold text-sm flex items-center gap-2 mb-4">
-              <Activity size={16} color="#2dd4a7" /> Aktivitas semua buyer
+              <Activity size={16} color="#3b9cff" /> Aktivitas semua buyer
             </h2>
             {activity.length === 0 ? (
               <p className="text-[13px]" style={{ color: 'var(--ink-faint)' }}>Belum ada aktivitas.</p>
@@ -323,7 +323,7 @@ export default function AdminPanel() {
               <ul className="space-y-0 max-h-[70vh] overflow-y-auto pr-2">
                 {activity.map((a, i) => (
                   <li key={a.id} className="relative pl-5 pb-4" style={{ borderLeft: i < activity.length - 1 ? '1px solid var(--line)' : 'none', marginLeft: 5 }}>
-                    <span className="absolute w-1.5 h-1.5 rounded-full" style={{ background: a.actor === 'admin' ? '#e0a83a' : '#2dd4a7', left: -3.5, top: 5 }} />
+                    <span className="absolute w-1.5 h-1.5 rounded-full" style={{ background: a.actor === 'admin' ? '#e0a83a' : '#3b9cff', left: -3.5, top: 5 }} />
                     <p className="text-[12.5px] leading-snug">{a.message}</p>
                     <p className="text-[11px] mt-0.5 font-mono-ui truncate" style={{ color: 'var(--ink-faint)' }}>
                       {a.buyer_email ?? a.actor} • {timeAgo(a.created_at)}

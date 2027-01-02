@@ -561,8 +561,8 @@ export default function Dashboard() {
                   : `Bot jaga ${rooms.length} dari ${maxRooms} room kamu.`}
               </h1>
             </div>
-            <div className="hidden sm:flex items-center gap-1.5 badge shrink-0" style={{ background: 'rgba(45,212,167,0.1)', color: '#2dd4a7' }}>
-              <span className="pulse-dot w-1.5 h-1.5 rounded-full" style={{ background: '#2dd4a7' }} /> Panel {buyerPanel === 'panel2' ? '2' : '1'}
+            <div className="hidden sm:flex items-center gap-1.5 badge shrink-0" style={{ background: 'rgba(59,156,255,0.1)', color: '#3b9cff' }}>
+              <span className="pulse-dot w-1.5 h-1.5 rounded-full" style={{ background: '#3b9cff' }} /> Panel {buyerPanel === 'panel2' ? '2' : '1'}
             </div>
           </section>
 
@@ -579,7 +579,7 @@ export default function Dashboard() {
                   <p className="text-[11px] uppercase tracking-wide mb-1" style={{ color: 'var(--ink-faint)' }}>{s.label}</p>
                   <p className="font-display font-semibold text-[15px] sm:text-base truncate font-mono-ui">{s.value}</p>
                 </div>
-                <s.icon size={15} color="#2dd4a7" className="shrink-0 mt-0.5 opacity-80" />
+                <s.icon size={15} color="#3b9cff" className="shrink-0 mt-0.5 opacity-80" />
               </div>
             ))}
           </section>
@@ -589,10 +589,10 @@ export default function Dashboard() {
               type="button"
               onClick={() => { setNameError(''); setLinkRoomId(rooms[0].id); setShowLinkPrompt(true); }}
               className="card card-hover w-full p-4 mb-6 text-left flex items-center gap-3"
-              style={{ borderColor: 'rgba(45,212,167,0.4)' }}
+              style={{ borderColor: 'rgba(59,156,255,0.4)' }}
             >
-              <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl shrink-0" style={{ background: 'rgba(45,212,167,0.12)' }}>
-                <Link2 size={16} color="#2dd4a7" />
+              <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl shrink-0" style={{ background: 'rgba(59,156,255,0.12)' }}>
+                <Link2 size={16} color="#3b9cff" />
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block font-display font-semibold text-[14px]">Atur nama link radio kamu</span>
@@ -608,7 +608,7 @@ export default function Dashboard() {
           <section>
             <div className="flex items-center justify-between mb-3">
               <h2 className="font-display font-semibold text-[15px] sm:text-base flex items-center gap-2">
-                <Radio size={17} color="#2dd4a7" /> Room kamu
+                <Radio size={17} color="#3b9cff" /> Room kamu
               </h2>
               <button
                 onClick={() => { setAddError(''); setShowAddRoom(true); }}
@@ -641,14 +641,14 @@ export default function Dashboard() {
                   >
                     <span
                       className="inline-flex items-center justify-center w-10 h-10 rounded-xl shrink-0"
-                      style={{ background: room.playlist_enabled ? 'rgba(45,212,167,0.12)' : 'var(--bg-hover)' }}
+                      style={{ background: room.playlist_enabled ? 'rgba(59,156,255,0.12)' : 'var(--bg-hover)' }}
                     >
-                      <Radio size={17} color={room.playlist_enabled ? '#2dd4a7' : 'var(--ink-faint)'} />
+                      <Radio size={17} color={room.playlist_enabled ? '#3b9cff' : 'var(--ink-faint)'} />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-2">
                         <span className="font-display font-semibold text-[14.5px] truncate">{room.label}</span>
-                        <span className="badge shrink-0" style={{ background: 'var(--bg)', color: room.playlist_enabled ? '#2dd4a7' : 'var(--ink-faint)', border: '1px solid var(--line)' }}>
+                        <span className="badge shrink-0" style={{ background: 'var(--bg)', color: room.playlist_enabled ? '#3b9cff' : 'var(--ink-faint)', border: '1px solid var(--line)' }}>
                           {room.playlist_enabled ? 'ON' : 'OFF'}
                         </span>
                       </span>
@@ -666,7 +666,7 @@ export default function Dashboard() {
           {/* activity */}
           <section className="mt-8">
             <h2 className="font-display font-semibold text-[15px] sm:text-base flex items-center gap-2 mb-3">
-              <Activity size={17} color="#2dd4a7" /> Aktivitas terakhir
+              <Activity size={17} color="#3b9cff" /> Aktivitas terakhir
             </h2>
             {activity.length === 0 ? (
               <p className="text-[13px] card p-5" style={{ color: 'var(--ink-faint)' }}>Belum ada aktivitas tercatat.</p>
@@ -674,7 +674,7 @@ export default function Dashboard() {
               <ul className="card p-4 sm:p-5 space-y-0">
                 {activity.map((a, i) => (
                   <li key={a.id} className="relative pl-6 pb-4 last:pb-0" style={{ borderLeft: i < activity.length - 1 ? '1px solid var(--line)' : 'none', marginLeft: 6 }}>
-                    <span className="absolute w-2 h-2 rounded-full" style={{ background: a.actor === 'admin' ? '#e0a83a' : '#2dd4a7', left: -4.5, top: 5 }} />
+                    <span className="absolute w-2 h-2 rounded-full" style={{ background: a.actor === 'admin' ? '#e0a83a' : '#3b9cff', left: -4.5, top: 5 }} />
                     <p className="text-[13px] leading-snug">{a.message}</p>
                     <p className="text-[11.5px] mt-0.5 font-mono-ui" style={{ color: 'var(--ink-faint)' }}>
                       {a.actor} • {timeAgo(a.created_at)}
@@ -796,7 +796,7 @@ export default function Dashboard() {
                   onClick={() => copyText(buildStreamUrl(activeRoomData.imvu_room_id, buyerPanel), activeRoomData.id)}
                   className="btn-ghost px-2.5 py-1.5 text-[12px] inline-flex items-center gap-1.5"
                 >
-                  {copied === activeRoomData.id ? <Check size={13} color="#2dd4a7" /> : <Copy size={13} />}
+                  {copied === activeRoomData.id ? <Check size={13} color="#3b9cff" /> : <Copy size={13} />}
                   {copied === activeRoomData.id ? 'Tersalin' : 'Salin'}
                 </button>
               </div>
@@ -825,7 +825,7 @@ export default function Dashboard() {
             {/* custom name */}
             <div className="rounded-xl p-3.5" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
               <div className="flex items-center gap-2 mb-2">
-                <Link2 size={14} color="#2dd4a7" />
+                <Link2 size={14} color="#3b9cff" />
                 <span className="text-[13px] font-medium">Nama link radio</span>
                 <span className="text-[11px] ml-auto" style={{ color: 'var(--ink-faint)' }}>
                   {isAdminView ? 'admin bisa ubah' : 'sekali buat, terkunci'}
@@ -838,14 +838,14 @@ export default function Dashboard() {
               ) : customLink ? (
                 <div className="space-y-2.5">
                   <div className="flex items-center gap-2">
-                    <p className="text-[12px] font-mono-ui break-all flex-1 leading-relaxed" style={{ color: '#2dd4a7' }}>
+                    <p className="text-[12px] font-mono-ui break-all flex-1 leading-relaxed" style={{ color: '#3b9cff' }}>
                       {customUrl}
                     </p>
                     <button
                       onClick={() => copyText(customUrl, 'custom')}
                       className="btn-ghost px-2.5 py-1.5 text-[12px] inline-flex items-center gap-1.5 shrink-0"
                     >
-                      {copied === 'custom' ? <Check size={13} color="#2dd4a7" /> : <Copy size={13} />}
+                      {copied === 'custom' ? <Check size={13} color="#3b9cff" /> : <Copy size={13} />}
                       {copied === 'custom' ? 'Tersalin' : 'Salin'}
                     </button>
                   </div>
@@ -897,7 +897,7 @@ export default function Dashboard() {
             <div>
               <div className="flex items-center justify-between mb-2.5">
                 <h3 className="font-display font-semibold text-[14px] flex items-center gap-2">
-                  <ListMusic size={15} color="#2dd4a7" /> Album / Playlist
+                  <ListMusic size={15} color="#3b9cff" /> Album / Playlist
                 </h3>
                 <span className="text-[12px]" style={{ color: 'var(--ink-faint)' }}>
                   {playlists.length} album • {activeTracks.length} lagu
@@ -908,7 +908,7 @@ export default function Dashboard() {
                 <Spinner label="Memuat album..." />
               ) : playlists.length === 0 ? (
                 <div className="rounded-xl p-4 text-center" style={{ background: 'var(--bg)', border: '1px dashed var(--line)' }}>
-                  <Disc3 size={22} color="#2dd4a7" className="mx-auto mb-2 opacity-80" />
+                  <Disc3 size={22} color="#3b9cff" className="mx-auto mb-2 opacity-80" />
                   <p className="text-[13.5px] font-medium mb-1">Belum ada album</p>
                   <p className="text-[12.5px] mb-3" style={{ color: 'var(--ink-faint)' }}>
                     Buat album dulu (misalnya nama kategori musik). Setelah itu baru bisa menambah lagu.
@@ -924,11 +924,11 @@ export default function Dashboard() {
                         key={p.id}
                         className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl"
                         style={{
-                          background: isActive ? 'rgba(45,212,167,0.1)' : 'var(--bg)',
-                          border: isActive ? '1px solid rgba(45,212,167,0.4)' : '1px solid var(--line)',
+                          background: isActive ? 'rgba(59,156,255,0.1)' : 'var(--bg)',
+                          border: isActive ? '1px solid rgba(59,156,255,0.4)' : '1px solid var(--line)',
                         }}
                       >
-                        <Disc3 size={15} color={isActive ? '#2dd4a7' : 'var(--ink-faint)'} className="shrink-0" />
+                        <Disc3 size={15} color={isActive ? '#3b9cff' : 'var(--ink-faint)'} className="shrink-0" />
                         <div className="min-w-0 flex-1">
                           <p className="text-[13.5px] font-medium truncate">{p.name}</p>
                           <p className="text-[11.5px] font-mono-ui" style={{ color: 'var(--ink-faint)' }}>
@@ -1002,7 +1002,7 @@ export default function Dashboard() {
               {playlists.length > 0 && addTarget && (
                 <>
                   <div className="flex items-center gap-2 mb-2">
-                    <Music2 size={14} color="#2dd4a7" className="shrink-0" />
+                    <Music2 size={14} color="#3b9cff" className="shrink-0" />
                     <label htmlFor="album-tujuan" className="text-[12.5px] shrink-0" style={{ color: 'var(--ink-dim)' }}>Tambah lagu ke album</label>
                     <select
                       id="album-tujuan"
@@ -1104,7 +1104,7 @@ export default function Dashboard() {
                                 <span
                                   className="shrink-0 mt-1 px-2 py-1 rounded-md text-[11px] inline-flex items-center gap-1"
                                   style={already
-                                    ? { background: 'rgba(45,212,167,0.12)', color: '#2dd4a7' }
+                                    ? { background: 'rgba(59,156,255,0.12)', color: '#3b9cff' }
                                     : { background: 'rgba(255,255,255,0.05)', color: 'var(--ink-dim)', border: '1px solid var(--line-strong)' }}
                                 >
                                   {already ? <><Check size={11} /> Ada</> : <><Plus size={11} /> Pilih</>}

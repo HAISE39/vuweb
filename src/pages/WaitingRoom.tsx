@@ -30,8 +30,8 @@ export default function WaitingRoom() {
             </span>
           )}
           {buyer.status === 'approved' && (
-            <span className="inline-flex items-center justify-center w-14 h-14 rounded-2xl" style={{ background: 'rgba(45,212,167,0.12)' }}>
-              <CheckCircle2 size={26} color="#2dd4a7" />
+            <span className="inline-flex items-center justify-center w-14 h-14 rounded-2xl" style={{ background: 'rgba(59,156,255,0.12)' }}>
+              <CheckCircle2 size={26} color="#3b9cff" />
             </span>
           )}
         </div>
