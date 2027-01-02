@@ -47,9 +47,43 @@ async function fetchJson(url: string, timeoutMs = 8000): Promise<unknown> {
   }
 }
 
+interface ApiVideo {
+  id?: string;
+  title?: string;
+  uploader?: string;
+  duration?: number;
+  views?: number;
+}
+
+function mapApiVideos(items: ApiVideo[]): YtVideo[] {
+  const out: YtVideo[] = [];
+  for (const it of items) {
+    if (!it.id || !it.title) continue;
+    out.push({
+      id: it.id,
+      title: it.title,
+      uploader: it.uploader ?? '',
+      duration: Number(it.duration) || 0,
+      views: Number(it.views) || 0,
+      thumbnail: thumbFor(it.id),
+      url: `https://www.youtube.com/watch?v=${it.id}`,
+    });
+  }
+  return out;
+}
+
 export async function searchYouTube(query: string): Promise<YtVideo[]> {
   const q = query.trim();
   if (!q) return [];
+  // 1) Lewat server website sendiri (paling stabil, tanpa masalah CORS).
+  try {
+    const data = (await fetchJson(`/api/ytsearch?q=${encodeURIComponent(q)}`, 12000)) as { videos?: ApiVideo[] };
+    const videos = mapApiVideos(data.videos ?? []);
+    if (videos.length > 0) return videos;
+  } catch {
+    // coba cara cadangan di browser
+  }
+  // 2) Langsung ke instance Piped publik dari browser.
   let lastError: unknown = null;
   for (const base of PIPED_APIS) {
     try {
