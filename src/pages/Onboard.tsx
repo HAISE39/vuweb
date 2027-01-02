@@ -1,6 +1,10 @@
 import { useState } from 'react';
+import { Loader2, ArrowRight, AtSign } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
+import { VellixMark } from '@/components/ui';
+
+const steps = ['Akun Google', 'ID IMVU', 'Konfirmasi admin'];
 
 export default function Onboard() {
   const { user, refreshBuyer } = useAuth();
@@ -40,37 +44,71 @@ export default function Onboard() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-5" style={{ background: 'var(--bg)' }}>
-      <div className="card p-8 max-w-md w-full rise">
-        <p className="text-[12px] font-mono-ui uppercase tracking-widest mb-2" style={{ color: 'var(--accent)' }}>Satu langkah lagi</p>
-        <h1 className="font-display font-bold text-xl mb-2">ID akun IMVU kamu</h1>
-        <p className="text-[13.5px] leading-relaxed mb-6" style={{ color: 'var(--ink-dim)' }}>
-          Ini ID akun yang bot akan kenal sebagai bos-nya di room. Satu akun Google cuma boleh satu ID IMVU —
-          pilih yang benar karena nanti tidak bisa diganti sendiri.
-        </p>
-        <form onSubmit={submit} className="space-y-4">
-          <div>
-            <label htmlFor="imvuid" className="block text-[13px] mb-1.5" style={{ color: 'var(--ink-dim)' }}>ID IMVU</label>
-            <input
-              id="imvuid"
-              className="input w-full px-4 py-2.5 text-sm font-mono-ui"
-              placeholder="contoh: HAISE39"
-              value={imvuId}
-              onChange={(e) => setImvuId(e.target.value)}
-              autoComplete="off"
-              autoFocus
-            />
-          </div>
-          {error && (
-            <p className="text-[13px] px-3 py-2 rounded-lg" style={{ background: 'rgba(224,90,90,0.1)', color: '#e05a5a' }}>{error}</p>
-          )}
-          <button type="submit" disabled={saving} className="btn-primary w-full px-5 py-2.5 text-sm">
-            {saving ? 'Menyimpan...' : 'Kirim untuk konfirmasi'}
-          </button>
-        </form>
-        <p className="mt-4 text-[12px]" style={{ color: 'var(--ink-faint)' }}>
-          Setelah ini kamu masuk sesi tunggu. Admin akan menyetujui pendaftaranmu sebelum dashboard musik terbuka.
-        </p>
+    <div className="grid-tex relative flex min-h-screen items-center justify-center px-4 py-10 sm:px-6">
+      <div className="w-full max-w-md">
+        <div className="mb-6 flex items-center justify-center gap-2.5">
+          <VellixMark size={34} />
+          <span className="font-display text-lg font-extrabold tracking-tight">VELLIXAO</span>
+        </div>
+
+        <ol className="mb-4 flex items-center justify-center gap-1 text-[9.5px] font-medium uppercase tracking-[0.08em] text-faint sm:text-[10.5px] sm:tracking-[0.12em]">
+          {steps.map((s, i) => (
+            <li key={s} className="flex items-center gap-1">
+              <span
+                className="whitespace-nowrap rounded-full px-2 py-1 sm:px-2.5"
+                style={i === 1
+                  ? { background: 'rgb(212 255 79 / 0.12)', color: 'rgb(var(--c-accent))', border: '1px solid rgb(212 255 79 / 0.3)' }
+                  : { border: '1px solid rgb(var(--c-line))' }}
+              >
+                {s}
+              </span>
+              {i < steps.length - 1 && <span aria-hidden className="text-line-strong">—</span>}
+            </li>
+          ))}
+        </ol>
+
+        <div className="card animate-rise relative overflow-hidden p-6 sm:p-8">
+          <span aria-hidden className="pointer-events-none absolute -right-16 -top-20 h-52 w-52 rounded-full" style={{ background: 'radial-gradient(circle, rgb(176 108 255 / 0.25), transparent 68%)' }} />
+          <p className="kicker mb-2.5">Satu langkah lagi</p>
+          <h1 className="font-display text-[1.7rem] font-bold leading-[1.1] tracking-tight mb-2 text-balance">
+            ID akun <span className="chrome-text">IMVU kamu</span>
+          </h1>
+          <p className="mb-6 text-[13.5px] leading-relaxed text-dim text-pretty">
+            Ini ID akun yang bot akan kenal sebagai bos-nya di room. Satu akun Google cuma boleh satu ID IMVU —
+            pilih yang benar karena nanti tidak bisa diganti sendiri.
+          </p>
+
+          <form onSubmit={submit} className="space-y-4">
+            <div>
+              <label htmlFor="imvuid" className="mb-1.5 block text-[12.5px] text-dim">ID IMVU</label>
+              <div className="input flex items-center gap-2 px-3.5 py-3">
+                <AtSign size={15} className="shrink-0 text-faint" />
+                <input
+                  id="imvuid"
+                  className="min-w-0 flex-1 bg-transparent font-mono text-sm outline-none placeholder:text-faint"
+                  placeholder="contoh: HAISE39"
+                  value={imvuId}
+                  onChange={(e) => setImvuId(e.target.value)}
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  autoFocus
+                />
+              </div>
+            </div>
+            {error && (
+              <p className="rounded-xl px-3 py-2.5 text-[12.5px]" style={{ background: 'rgb(255 77 94 / 0.1)', color: 'rgb(var(--c-danger))' }}>{error}</p>
+            )}
+            <button type="submit" disabled={saving} className="btn-primary w-full px-5 py-3 text-sm">
+              {saving ? <Loader2 size={15} className="spin" /> : <ArrowRight size={15} />}
+              {saving ? 'Menyimpan...' : 'Kirim untuk konfirmasi'}
+            </button>
+          </form>
+
+          <p className="mt-4 text-[12px] leading-relaxed text-faint">
+            Setelah ini kamu masuk sesi tunggu. Admin akan menyetujui pendaftaranmu sebelum dashboard musik terbuka.
+          </p>
+        </div>
       </div>
     </div>
   );

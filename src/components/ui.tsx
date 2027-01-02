@@ -1,5 +1,4 @@
 import { Zap, Radio, ListMusic, MessageSquare, Layers, ShieldCheck, Clock, CloudRain, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 export function GoogleLogo({ size = 18 }: { size?: number }) {
@@ -13,50 +12,55 @@ export function GoogleLogo({ size = 18 }: { size?: number }) {
   );
 }
 
-export function EqualizerBars({ bars = 5, playing = true }: { bars?: number; playing?: boolean }) {
+export function EqualizerBars({ bars = 5, playing = true, className = '' }: { bars?: number; playing?: boolean; className?: string }) {
   return (
-    <span className="inline-flex items-end gap-[3px] h-5" aria-hidden>
+    <span className={`inline-flex items-end gap-[3px] h-5 ${className}`} aria-hidden>
       {Array.from({ length: bars }).map((_, i) => (
         <span
           key={i}
           className="w-[3px] rounded-sm"
           style={{
-            height: playing ? undefined : '6px',
-            background: '#3b9cff',
-            opacity: playing ? undefined : 0.4,
-            animation: playing ? `eq 900ms ease-in-out ${i * 140}ms infinite alternate` : 'none',
+            height: playing ? undefined : '5px',
+            background: 'rgb(var(--c-accent))',
+            opacity: playing ? 1 : 0.35,
+            animation: playing ? `eq 820ms ease-in-out ${i * 130}ms infinite alternate` : 'none',
+            boxShadow: playing ? '0 0 10px rgb(var(--c-accent) / 0.55)' : 'none',
           }}
         />
       ))}
-      <style>{`@keyframes eq { from { height: 5px; } to { height: 19px; } }`}</style>
     </span>
   );
 }
 
-export function VellixMark({ size = 30 }: { size?: number }) {
+export function VellixMark({ size = 32, ring = true }: { size?: number; ring?: boolean }) {
   return (
     <img
       src="/logo.png"
       alt="VELLIXAO"
       width={size}
       height={size}
-      className="inline-block rounded-lg object-cover shrink-0"
-      style={{ width: size, height: size, border: '1px solid rgba(59,156,255,0.3)' }}
+      className="inline-block rounded-[10px] object-cover shrink-0"
+      style={{
+        width: size,
+        height: size,
+        border: ring ? '1px solid rgb(var(--c-brand) / 0.45)' : undefined,
+        boxShadow: ring ? '0 0 18px -4px rgb(var(--c-brand) / 0.7)' : undefined,
+      }}
     />
   );
 }
 
 export function StatusBadge({ status }: { status: 'pending' | 'approved' | 'rejected' }) {
   const map = {
-    pending: { label: 'Menunggu konfirmasi', color: '#e0a83a', bg: 'rgba(224,168,58,0.12)', icon: Clock },
-    approved: { label: 'Disetujui', color: '#3b9cff', bg: 'rgba(59,156,255,0.12)', icon: ShieldCheck },
-    rejected: { label: 'Ditolak', color: '#e05a5a', bg: 'rgba(224,90,90,0.12)', icon: CloudRain },
+    pending: { label: 'Menunggu konfirmasi', color: '#e4ff8d', bg: 'rgb(212 255 79 / 0.1)', border: 'rgb(212 255 79 / 0.3)', icon: Clock },
+    approved: { label: 'Disetujui', color: '#c9a2ff', bg: 'rgb(176 108 255 / 0.14)', border: 'rgb(176 108 255 / 0.35)', icon: ShieldCheck },
+    rejected: { label: 'Ditolak', color: '#ff7f8e', bg: 'rgb(255 77 94 / 0.1)', border: 'rgb(255 77 94 / 0.3)', icon: CloudRain },
   } as const;
   const s = map[status];
   const Icon = s.icon;
   return (
-    <span className="badge" style={{ background: s.bg, color: s.color }}>
-      <Icon size={13} />
+    <span className="badge" style={{ background: s.bg, color: s.color, border: `1px solid ${s.border}` }}>
+      <Icon size={12} />
       {s.label}
     </span>
   );
@@ -93,17 +97,63 @@ const featureData: { title: string; body: string }[] = [
 
 export function FeatureGrid() {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4 lg:grid-cols-6">
       {featureData.map((f, i) => {
         const Icon = featureIcons[i % featureIcons.length];
+        // Bento: 4+2, lalu 3 kartu 2 kolom, ditutup satu strip penuh.
+        const last = i === featureData.length - 1;
+        const span = i === 0
+          ? 'lg:col-span-4'
+          : last
+            ? 'lg:col-span-6'
+            : 'lg:col-span-2';
+        const feature = i === 0;
         return (
-          <div key={f.title} className="card card-hover p-5 rise" style={{ animationDelay: `${i * 60}ms` }}>
-            <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg mb-4" style={{ background: 'rgba(59,156,255,0.1)' }}>
-              <Icon size={18} color="#3b9cff" />
-            </span>
-            <h3 className="font-display font-semibold text-[15px] mb-1.5" style={{ letterSpacing: '0.01em' }}>{f.title}</h3>
-            <p className="text-[13.5px] leading-relaxed" style={{ color: 'var(--ink-dim)' }}>{f.body}</p>
-          </div>
+          <article
+            key={f.title}
+            className={`card card-hover rise relative overflow-hidden p-5 sm:p-6 ${span}`}
+            style={{ animationDelay: `${i * 55}ms` }}
+          >
+            {feature && (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute -right-10 -top-12 h-44 w-44 rounded-full"
+                style={{ background: 'radial-gradient(circle, rgb(var(--c-brand) / 0.28), transparent 68%)' }}
+              />
+            )}
+            <div className={last ? 'relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between lg:gap-10' : 'relative'}>
+              <div className="min-w-0 max-w-xl">
+                <div className="mb-4 flex items-start justify-between gap-4">
+                  <span
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-[14px] shrink-0"
+                    style={{
+                      background: 'linear-gradient(160deg, rgb(var(--c-brand) / 0.28), rgb(var(--c-brand) / 0.06))',
+                      border: '1px solid rgb(var(--c-brand) / 0.35)',
+                      boxShadow: 'inset 0 1px 0 rgb(255 255 255 / 0.12)',
+                    }}
+                  >
+                    <Icon size={18} color="rgb(var(--c-accent))" />
+                  </span>
+                  {feature && (
+                    <span className="badge" style={{ background: 'rgb(212 255 79 / 0.1)', color: 'rgb(var(--c-accent))', border: '1px solid rgb(212 255 79 / 0.25)' }}>
+                      <span className="lamp lamp-pulse" /> Live
+                    </span>
+                  )}
+                </div>
+                <h3 className="font-display font-semibold text-[17px] tracking-tight mb-2 text-balance">{f.title}</h3>
+                <p className="text-[13.5px] leading-relaxed text-dim text-pretty">{f.body}</p>
+              </div>
+              {last && (
+                <div className="hidden shrink-0 items-center gap-3 rounded-[18px] border border-line bg-[rgb(7_5_12/0.45)] px-4 py-3 lg:flex" aria-hidden>
+                  <EqualizerBars bars={5} />
+                  <div>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-faint">Remote control</p>
+                    <p className="font-display text-[13.5px] font-semibold tracking-tight">Pause · Skip · Antrean</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          </article>
         );
       })}
     </div>
@@ -112,103 +162,28 @@ export function FeatureGrid() {
 
 export function Spinner({ label }: { label?: string }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 py-14" role="status" aria-live="polite">
+    <div className="flex flex-col items-center justify-center gap-3 py-16" role="status" aria-live="polite">
       <span
-        className="inline-block w-7 h-7 rounded-full border-2 border-t-transparent"
-        style={{ borderColor: 'var(--accent)', borderTopColor: 'transparent', animation: 'spin 0.8s linear infinite' }}
+        className="spin inline-block h-8 w-8 rounded-full border-2 border-t-transparent"
+        style={{ borderColor: 'rgb(var(--c-brand))', borderTopColor: 'transparent' }}
       />
-      {label && <p className="text-[13px]" style={{ color: 'var(--ink-dim)' }}>{label}</p>}
-      <style>{'@keyframes spin { to { transform: rotate(360deg); } }'}</style>
+      {label && <p className="text-[13px] text-dim">{label}</p>}
     </div>
   );
 }
 
 export function EmptyState({ icon, title, body, action }: { icon: ReactNode; title: string; body: string; action?: ReactNode }) {
   return (
-    <div className="card p-8 flex flex-col items-center text-center">
-      <span className="inline-flex items-center justify-center w-11 h-11 rounded-xl mb-4" style={{ background: 'var(--bg-hover)', color: 'var(--ink-dim)' }}>
+    <div className="card flex flex-col items-center p-8 text-center">
+      <span
+        className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-[18px]"
+        style={{ background: 'rgb(var(--c-brand) / 0.14)', color: 'rgb(var(--c-accent))', border: '1px solid rgb(var(--c-brand) / 0.3)' }}
+      >
         {icon}
       </span>
-      <h3 className="font-display font-semibold text-[15px] mb-1">{title}</h3>
-      <p className="text-[13.5px] max-w-sm mb-4" style={{ color: 'var(--ink-dim)' }}>{body}</p>
+      <h3 className="font-display font-semibold text-[16px] mb-1.5 text-balance">{title}</h3>
+      <p className="text-[13.5px] leading-relaxed max-w-sm mb-5 text-dim text-pretty">{body}</p>
       {action}
-    </div>
-  );
-}
-
-export function BottomSheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
-  useEffect(() => {
-    if (!open) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [open, onClose]);
-
-  if (!open) return null;
-  return (
-    <div className="sheet-root" role="dialog" aria-modal="true" aria-label={title}>
-      <button type="button" className="sheet-backdrop" aria-label="Tutup" onClick={onClose} />
-      <div className="sheet-panel">
-        <span className="sheet-grip" aria-hidden />
-        <div className="sheet-head">
-          <h2 className="font-display font-semibold text-[15px]">{title}</h2>
-          <button type="button" onClick={onClose} className="btn-ghost w-8 h-8 inline-flex items-center justify-center" aria-label="Tutup">
-            <X size={15} />
-          </button>
-        </div>
-        <div className="sheet-body">{children}</div>
-      </div>
-    </div>
-  );
-}
-
-export function PullToRefresh({ onRefresh, children }: { onRefresh: () => Promise<void>; children: ReactNode }) {
-  const [pull, setPull] = useState(0);
-  const [refreshing, setRefreshing] = useState(false);
-  const startY = useRef<number | null>(null);
-  const pulling = useRef(false);
-  const MAX_PULL = 84;
-
-  const onTouchStart = (e: React.TouchEvent) => {
-    if (refreshing || window.scrollY > 0) return;
-    startY.current = e.touches[0].clientY;
-    pulling.current = false;
-  };
-  const onTouchMove = (e: React.TouchEvent) => {
-    if (refreshing || startY.current === null) return;
-    const dy = e.touches[0].clientY - startY.current;
-    if (dy <= 0 || window.scrollY > 0) { setPull(0); return; }
-    pulling.current = true;
-    setPull(Math.min(MAX_PULL, dy * 0.45));
-  };
-  const onTouchEnd = async () => {
-    if (startY.current === null) return;
-    const shouldRefresh = pulling.current && pull > 44;
-    startY.current = null;
-    pulling.current = false;
-    if (!shouldRefresh) { setPull(0); return; }
-    setRefreshing(true);
-    setPull(44);
-    try { await onRefresh(); } finally {
-      setRefreshing(false);
-      setPull(0);
-    }
-  };
-
-  return (
-    <div onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd}>
-      <div className="ptr-indicator" style={{ height: pull, opacity: pull > 4 ? 1 : 0 }} aria-live="polite">
-        <span className={refreshing ? 'ptr-spin' : ''} aria-hidden />
-        <span>{refreshing ? 'Menyegarkan...' : pull > 44 ? 'Lepas untuk segarkan' : 'Tarik untuk segarkan'}</span>
-      </div>
-      <div style={{ transform: pull ? `translateY(${pull}px)` : undefined, transition: pulling.current ? 'none' : 'transform 180ms ease' }}>
-        {children}
-      </div>
     </div>
   );
 }
@@ -221,4 +196,17 @@ export function timeAgo(iso: string): string {
   const h = Math.floor(m / 60);
   if (h < 24) return `${h}j lalu`;
   return `${Math.floor(h / 24)}h lalu`;
+}
+
+export function CloseButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="btn-ghost h-9 w-9 shrink-0 !rounded-full"
+      aria-label="Tutup"
+    >
+      <X size={16} />
+    </button>
+  );
 }
