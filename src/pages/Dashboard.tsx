@@ -69,7 +69,9 @@ export default function Dashboard() {
   const addRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     const label = newLabel.trim();
-    const roomId = newRoomId.trim();
+    const rawInput = newRoomId.trim();
+    const urlMatch = rawInput.match(/\/rooms?\/(?:room-)?([0-9]+(?:-[0-9]+)?)/i);
+    const roomId = urlMatch ? urlMatch[1] : rawInput;
     if (!roomId) return setAddError('ID room IMVU wajib diisi (contoh: 123456-1).');
     if (!/^[0-9]+(-[0-9]+)?$/.test(roomId)) return setAddError('Format ID room: angka, boleh dengan strip. Contoh: 123456-1');
     setAddError('');
@@ -83,7 +85,17 @@ export default function Dashboard() {
     });
     if (err) {
       setAdding(false);
-      setAddError(rooms.length >= (buyer?.max_rooms ?? MAX_ROOMS) ? `Batas room tercapai (maks ${buyer?.max_rooms ?? MAX_ROOMS}).` : 'Gagal menambah room. Coba lagi.');
+      const maxRooms = buyer?.max_rooms ?? MAX_ROOMS;
+      const msg = err.message || '';
+      let reason = msg ? 'Gagal menambah room: ' + msg : 'Gagal menambah room. Coba lagi.';
+      if (rooms.length >= maxRooms) {
+        reason = `Batas room tercapai (maks ${maxRooms}).`;
+      } else if (/row-level security/i.test(msg)) {
+        reason = 'Ditolak database. Pastikan buyer sudah disetujui admin dan semua file SQL migrasi sudah dijalankan di Supabase.';
+      } else if (/does not exist|could not find the table|schema cache/i.test(msg)) {
+        reason = 'Tabel database belum lengkap. Jalankan semua file SQL migrasi di Supabase dulu.';
+      }
+      setAddError(reason);
       return;
     }
     await supabase.from('activity_log').insert({
