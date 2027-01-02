@@ -1,5 +1,6 @@
 export type BuyerStatus = 'pending' | 'approved' | 'rejected';
 export type BotPanel = 'panel1' | 'panel2';
+export type BuyerPlan = 'basic' | 'pro';
 
 export interface Buyer {
   id: string;
@@ -8,6 +9,8 @@ export interface Buyer {
   imvu_id: string | null;
   status: BuyerStatus;
   plan_label: string;
+  plan: BuyerPlan | null;
+  expired_at: string | null;
   max_rooms: number;
   rejected_reason: string | null;
   panel: BotPanel;
@@ -72,6 +75,8 @@ export interface AdminBuyerRow {
   imvu_id: string | null;
   status: BuyerStatus;
   plan_label: string;
+  plan: BuyerPlan | null;
+  expired_at: string | null;
   max_rooms: number;
   rejected_reason: string | null;
   approved_at: string | null;

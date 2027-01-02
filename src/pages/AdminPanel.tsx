@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { ShieldCheck, XCircle, Clock, Loader2, Activity, Users, Search, Trash2, ExternalLink, Pencil, Radio, Link2 } from 'lucide-react';
 import { supabase, authRedirectUrl } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
-import type { AdminBuyerRow, AdminActivityRow, AdminSlotRow, BotPanel, CustomLink } from '@/lib/types';
+import type { AdminBuyerRow, AdminActivityRow, AdminSlotRow, BotPanel, BuyerPlan, CustomLink } from '@/lib/types';
 import { PANEL_LABELS } from '@/lib/supabase';
 import { Spinner, StatusBadge, VellixMark, timeAgo } from '@/components/ui';
 
@@ -17,6 +17,8 @@ export default function AdminPanel() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [search, setSearch] = useState('');
+  const [planDraft, setPlanDraft] = useState<Record<string, BuyerPlan>>({});
+  const [expiryDraft, setExpiryDraft] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     const [buyersRes, activityRes, slotsRes, linksRes] = await Promise.all([
@@ -39,6 +41,38 @@ export default function AdminPanel() {
     }
     setLoading(false);
   }, []);
+
+  const toLocalInput = (iso: string | null) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
+  const savePlan = async (row: AdminBuyerRow) => {
+    const plan = planDraft[row.id] ?? row.plan ?? 'basic';
+    const expRaw = expiryDraft[row.id] ?? toLocalInput(row.expired_at);
+    const expiredAt = expRaw ? new Date(expRaw).toISOString() : null;
+    setBusyId(row.id);
+    const { error } = await supabase.rpc('admin_update_buyer_plan', {
+      p_buyer_id: row.id,
+      p_plan: plan,
+      p_expired_at: expiredAt,
+    });
+    if (error) {
+      window.alert(
+        /does not exist/i.test(error.message)
+          ? 'Fitur paket & expired belum ada di database. Jalankan file SQL 20270102130000_add_buyer_expiry_and_plan.sql di Supabase SQL Editor.'
+          : 'Gagal menyimpan paket: ' + error.message
+      );
+    } else {
+      setPlanDraft((prev) => { const next = { ...prev }; delete next[row.id]; return next; });
+      setExpiryDraft((prev) => { const next = { ...prev }; delete next[row.id]; return next; });
+    }
+    setBusyId(null);
+    load();
+  };
 
   const editLinkName = async (row: AdminBuyerRow, current?: string) => {
     const input = window.prompt('Nama link radio baru (huruf kecil, angka, atau -):', current ?? '');
@@ -227,6 +261,42 @@ export default function AdminPanel() {
                         <p className="text-[12.5px] font-mono-ui truncate" style={{ color: 'var(--ink-faint)' }}>
                           {r.email} • ID IMVU: {r.imvu_id ?? '—'} • {r.room_count}/{r.max_rooms} room • {PANEL_LABELS[r.panel ?? 'panel1']}
                         </p>
+                        <p className="text-[12px] mt-1" style={{ color: 'var(--ink-dim)' }}>
+                          Paket: <span className="font-medium">{r.plan === 'pro' ? 'Pro' : 'Basic'}</span>
+                          {' • '}
+                          Masa aktif:{' '}
+                          {r.expired_at
+                            ? new Date(r.expired_at).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+                            : 'tanpa batas'}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 mt-2">
+                          <select
+                            value={planDraft[r.id] ?? r.plan ?? 'basic'}
+                            onChange={(e) => setPlanDraft((prev) => ({ ...prev, [r.id]: e.target.value as BuyerPlan }))}
+                            disabled={busyId === r.id}
+                            title="Paket buyer"
+                            className="input px-2 py-1.5 text-[12px]"
+                          >
+                            <option value="basic">Basic</option>
+                            <option value="pro">Pro</option>
+                          </select>
+                          <input
+                            type="datetime-local"
+                            value={expiryDraft[r.id] ?? toLocalInput(r.expired_at)}
+                            onChange={(e) => setExpiryDraft((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                            disabled={busyId === r.id}
+                            title="Tanggal expired bot"
+                            className="input px-2 py-1.5 text-[12px]"
+                          />
+                          <button
+                            onClick={() => savePlan(r)}
+                            disabled={busyId === r.id}
+                            className="btn-ghost px-2.5 py-1.5 text-[12px] inline-flex items-center gap-1.5"
+                            title="Simpan paket dan tanggal expired"
+                          >
+                            {busyId === r.id ? <Loader2 size={12} className="animate-spin" /> : <Clock size={12} />} Simpan paket
+                          </button>
+                        </div>
                         <p className="text-[12.5px] mt-1 flex items-center gap-1.5 flex-wrap" style={{ color: 'var(--ink-dim)' }}>
                           <Link2 size={12} color="#3b9cff" />
                           {links[r.id] ? (

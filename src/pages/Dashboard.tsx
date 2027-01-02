@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
   Plus, Trash2, Radio, ListMusic, LogOut, Copy, Check, Activity, X, Loader2,
-  Link2, ChevronRight, Lock, RefreshCw, ListChecks, Play, ArrowLeft, ShieldCheck, Disc3, Search, Music2, Bell,
+  Link2, ChevronRight, Lock, RefreshCw, ListChecks, Play, ArrowLeft, ShieldCheck, Disc3, Search, Music2, Bell, Clock,
 } from 'lucide-react';
 import { getImvuRoomMedia, getImvuUserMedia, type ImvuRoomMedia, type ImvuUserMedia } from '@/lib/imvuMedia';
 import {
@@ -13,6 +13,25 @@ import {
 } from '@/lib/supabase';
 import type { Buyer, BotRoom, Playlist, PlaylistTrack, ActivityEntry, CustomLink } from '@/lib/types';
 import { BottomSheet, EmptyState, PullToRefresh, Spinner, VellixMark, timeAgo } from '@/components/ui';
+
+function formatExpiry(iso: string | null | undefined) {
+  if (!iso) return { expired: false, remaining: 'Tanpa batas waktu', dateText: '' };
+  const end = new Date(iso).getTime();
+  if (Number.isNaN(end)) return { expired: false, remaining: 'Tanpa batas waktu', dateText: '' };
+  const dateText = new Date(end).toLocaleString('id-ID', {
+    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  });
+  const diff = end - Date.now();
+  if (diff <= 0) return { expired: true, remaining: 'Sudah expired', dateText };
+  const days = Math.floor(diff / 86400000);
+  const hours = Math.floor((diff % 86400000) / 3600000);
+  const minutes = Math.floor((diff % 3600000) / 60000);
+  let remaining: string;
+  if (days > 0) remaining = `Sisa ${days} hari ${hours} jam`;
+  else if (hours > 0) remaining = `Sisa ${hours} jam ${minutes} menit`;
+  else remaining = `Sisa ${Math.max(1, minutes)} menit`;
+  return { expired: false, remaining, dateText };
+}
 
 export default function Dashboard() {
   const { buyer, user, signOut } = useAuth();
@@ -555,6 +574,8 @@ export default function Dashboard() {
   const customUrl = customLink ? buildCustomLinkUrl(customLink.name, customRoom?.imvu_room_id) : '';
   const displayName = targetBuyer.imvu_id || targetBuyer.display_name || 'Panel';
   const panel1Available = buyerPanel === 'panel1';
+  const planName = targetBuyer.plan === 'pro' ? 'Pro' : 'Basic';
+  const expiry = formatExpiry(targetBuyer.expired_at);
 
   return (
     <div className="min-h-screen" style={{ background: 'var(--bg)' }}>
@@ -568,7 +589,7 @@ export default function Dashboard() {
                 {displayName}
               </span>
               <span className="block text-[10px] uppercase tracking-widest truncate" style={{ color: isAdminView ? '#e0a83a' : 'var(--ink-faint)' }}>
-                {isAdminView ? 'VELLIX • Mode admin' : `VELLIX • ${targetBuyer.plan_label}`}
+                {isAdminView ? 'VELLIX • Mode admin' : `VELLIX • Paket ${planName}`}
               </span>
             </div>
           </div>
@@ -638,6 +659,15 @@ export default function Dashboard() {
               <p className="text-[12.5px] leading-snug" style={{ color: 'var(--ink-dim)' }}>
                 Mode admin: kamu membuka panel milik <span className="font-mono-ui" style={{ color: '#e0a83a' }}>{targetBuyer.imvu_id || targetBuyer.email}</span>.
                 Semua perubahan tercatat atas nama admin.
+              </p>
+            </div>
+          )}
+
+          {expiry.expired && (
+            <div className="card p-3.5 mb-4 flex items-start gap-2.5" style={{ borderColor: 'rgba(224,90,90,0.4)', background: 'rgba(224,90,90,0.08)' }}>
+              <Clock size={16} color="#e05a5a" className="shrink-0 mt-0.5" />
+              <p className="text-[12.5px] leading-snug" style={{ color: 'var(--ink-dim)' }}>
+                Masa aktif bot sudah habis{expiry.dateText ? ` (${expiry.dateText})` : ''}. Hubungi admin untuk memperpanjang.
               </p>
             </div>
           )}
@@ -917,12 +947,33 @@ export default function Dashboard() {
             )}
           </div>
 
+          <div
+            className="rounded-xl p-3.5 flex items-start gap-3"
+            style={expiry.expired
+              ? { background: 'rgba(224,90,90,0.08)', border: '1px solid rgba(224,90,90,0.35)' }
+              : { background: 'rgba(59,156,255,0.08)', border: '1px solid rgba(59,156,255,0.35)' }}
+          >
+            <Clock size={17} color={expiry.expired ? '#e05a5a' : '#3b9cff'} className="shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <p className="text-[10.5px] uppercase tracking-wide mb-0.5" style={{ color: 'var(--ink-faint)' }}>Masa aktif bot</p>
+              <p className="text-[13.5px] font-medium" style={{ color: expiry.expired ? '#e05a5a' : 'var(--ink)' }}>
+                {expiry.expired ? 'Sudah expired' : expiry.remaining}
+              </p>
+              {expiry.dateText && (
+                <p className="text-[11.5px] mt-0.5" style={{ color: 'var(--ink-faint)' }}>
+                  {expiry.expired ? 'Berakhir ' : 'Berakhir pada '}{expiry.dateText}
+                </p>
+              )}
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-2.5">
             {[
               { label: 'ID IMVU', value: targetBuyer.imvu_id || '—' },
               { label: 'Email Google', value: targetBuyer.email || '—' },
               { label: 'Panel', value: buyerPanel === 'panel2' ? 'Panel 2' : 'Panel 1' },
-              { label: 'Paket', value: targetBuyer.plan_label || '—' },
+              { label: 'Paket', value: planName },
+              { label: 'Expired', value: expiry.dateText || 'Tanpa batas' },
               { label: 'Room dipakai', value: `${rooms.length}/${maxRooms}` },
               { label: 'Nama radio', value: customLink ? customLink.name : '—' },
             ].map((item) => (
