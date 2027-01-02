@@ -35,14 +35,14 @@ export function EqualizerBars({ bars = 5, playing = true }: { bars?: number; pla
 
 export function VellixMark({ size = 30 }: { size?: number }) {
   return (
-    <span
-      className="inline-flex items-center justify-center rounded-lg"
-      style={{ width: size, height: size, background: 'rgba(59,156,255,0.12)', border: '1px solid rgba(59,156,255,0.3)' }}
-    >
-      <svg width={size * 0.55} height={size * 0.55} viewBox="0 0 24 24" fill="none">
-        <path d="M4 5l8 14L20 5" stroke="#3b9cff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    </span>
+    <img
+      src="/logo.png"
+      alt="VELLIXAO"
+      width={size}
+      height={size}
+      className="inline-block rounded-lg object-cover shrink-0"
+      style={{ width: size, height: size, border: '1px solid rgba(59,156,255,0.3)' }}
+    />
   );
 }
 
