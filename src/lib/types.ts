@@ -23,14 +23,23 @@ export interface BotRoom {
   imvu_room_id: string;
   stream_url: string | null;
   playlist_enabled: boolean;
+  active_playlist_id: string | null;
   welcome_message: string | null;
   created_at: string;
   updated_at: string;
 }
 
+export interface Playlist {
+  id: string;
+  room_id: string;
+  name: string;
+  created_at: string;
+}
+
 export interface PlaylistTrack {
   id: string;
   room_id: string;
+  playlist_id: string | null;
   title: string;
   youtube_url: string;
   added_by: string;
@@ -77,4 +86,15 @@ export interface AdminActivityRow {
   actor: string;
   message: string;
   created_at: string;
+}
+
+export interface AdminSlotRow {
+  buyer_id: string;
+  room_id: string;
+  label: string;
+  imvu_room_id: string;
+  playlist_enabled: boolean;
+  active_playlist: string | null;
+  album_count: number;
+  track_count: number;
 }

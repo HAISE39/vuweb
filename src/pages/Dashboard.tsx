@@ -1,17 +1,28 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   Plus, Trash2, Radio, ListMusic, LogOut, Copy, Check, Activity, X, Loader2,
-  Link2, ChevronRight, Lock, RefreshCw, ListChecks,
+  Link2, ChevronRight, Lock, RefreshCw, ListChecks, Play, ArrowLeft, ShieldCheck, Disc3,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import {
-  supabase, MAX_ROOMS, buildStreamUrl, buildCustomLinkUrl, CUSTOM_NAME_RE, CUSTOM_NAME_RESERVED,
+  supabase, MAX_ROOMS, buildStreamUrl, buildCustomLinkUrl, CUSTOM_NAME_RE, CUSTOM_NAME_RESERVED, ADMIN_EMAIL,
 } from '@/lib/supabase';
-import type { BotRoom, PlaylistTrack, ActivityEntry, CustomLink } from '@/lib/types';
+import type { Buyer, BotRoom, Playlist, PlaylistTrack, ActivityEntry, CustomLink } from '@/lib/types';
 import { BottomSheet, EmptyState, PullToRefresh, Spinner, VellixMark, timeAgo } from '@/components/ui';
 
 export default function Dashboard() {
   const { buyer, user, signOut } = useAuth();
+
+  // Admin bisa membuka panel buyer lewat /app?buyer=<id> (dari halaman /adm).
+  const adminViewId = useMemo(() => {
+    if (typeof window === 'undefined') return null;
+    const id = new URLSearchParams(window.location.search).get('buyer');
+    if (!id) return null;
+    return user?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase() ? id : null;
+  }, [user]);
+  const isAdminView = Boolean(adminViewId);
+  const [viewBuyer, setViewBuyer] = useState<Buyer | null>(null);
+
   const [rooms, setRooms] = useState<BotRoom[]>([]);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [trackCounts, setTrackCounts] = useState<Record<string, number>>({});
@@ -19,6 +30,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
 
   const [activeRoom, setActiveRoom] = useState<string | null>(null);
+  const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [tracks, setTracks] = useState<PlaylistTrack[]>([]);
   const [tracksLoading, setTracksLoading] = useState(false);
 
@@ -32,32 +44,58 @@ export default function Dashboard() {
   const [songError, setSongError] = useState('');
   const [addingSong, setAddingSong] = useState(false);
 
+  const [albumInput, setAlbumInput] = useState('');
+  const [albumError, setAlbumError] = useState('');
+  const [creatingAlbum, setCreatingAlbum] = useState(false);
+
   const [nameInput, setNameInput] = useState('');
   const [nameError, setNameError] = useState('');
   const [savingName, setSavingName] = useState(false);
+  const [showLinkPrompt, setShowLinkPrompt] = useState(false);
+  const [linkPromptDone, setLinkPromptDone] = useState(false);
+  const [linkRoomId, setLinkRoomId] = useState('');
+
+  const [adminLinkInput, setAdminLinkInput] = useState('');
+  const [adminLinkError, setAdminLinkError] = useState('');
+  const [savingAdminLink, setSavingAdminLink] = useState(false);
 
   const [copied, setCopied] = useState<string | null>(null);
 
-  const buyerPanel = buyer?.panel ?? 'panel1';
+  const targetBuyer = isAdminView ? viewBuyer : buyer;
+  const targetBuyerId = targetBuyer?.id ?? null;
+  const buyerPanel = targetBuyer?.panel ?? 'panel1';
+  const actor = isAdminView ? 'admin' : targetBuyer?.imvu_id ?? 'buyer';
 
-  const loadTracks = useCallback(async (roomId: string | null) => {
-    if (!roomId) { setTracks([]); return; }
+  useEffect(() => {
+    if (!adminViewId) { setViewBuyer(null); return; }
+    supabase.from('buyers').select('*').eq('id', adminViewId).maybeSingle().then(({ data, error }) => {
+      if (!error) setViewBuyer((data as Buyer) ?? null);
+      if (!data && !error) setLoading(false);
+    });
+  }, [adminViewId]);
+
+  useEffect(() => {
+    if (customLink) setAdminLinkInput(customLink.name);
+  }, [customLink]);
+
+  const loadRoomContent = useCallback(async (roomId: string | null) => {
+    if (!roomId) { setPlaylists([]); setTracks([]); return; }
     setTracksLoading(true);
-    const { data, error } = await supabase
-      .from('playlist_tracks')
-      .select('*')
-      .eq('room_id', roomId)
-      .order('position', { ascending: true });
-    if (!error) setTracks((data as PlaylistTrack[]) ?? []);
+    const [playlistsRes, tracksRes] = await Promise.all([
+      supabase.from('playlists').select('*').eq('room_id', roomId).order('created_at', { ascending: true }),
+      supabase.from('playlist_tracks').select('*').eq('room_id', roomId).order('position', { ascending: true }),
+    ]);
+    if (!playlistsRes.error) setPlaylists((playlistsRes.data as Playlist[]) ?? []);
+    if (!tracksRes.error) setTracks((tracksRes.data as PlaylistTrack[]) ?? []);
     setTracksLoading(false);
   }, []);
 
   const loadAll = useCallback(async () => {
-    if (!user) return;
+    if (!targetBuyerId) return;
     const [roomsRes, activityRes, linkRes] = await Promise.all([
-      supabase.from('bot_rooms').select('*').eq('buyer_id', user.id).order('created_at'),
-      supabase.from('activity_log').select('*').eq('buyer_id', user.id).order('created_at', { ascending: false }).limit(30),
-      supabase.from('custom_links').select('*').eq('buyer_id', user.id).maybeSingle(),
+      supabase.from('bot_rooms').select('*').eq('buyer_id', targetBuyerId).order('created_at'),
+      supabase.from('activity_log').select('*').eq('buyer_id', targetBuyerId).order('created_at', { ascending: false }).limit(30),
+      supabase.from('custom_links').select('*').eq('buyer_id', targetBuyerId).maybeSingle(),
     ]);
     if (!roomsRes.error) {
       const fetched = (roomsRes.data as BotRoom[]) ?? [];
@@ -80,11 +118,14 @@ export default function Dashboard() {
       } else {
         setTrackCounts({});
       }
+    } else {
+      // Tabel album belum ada (migrasi belum dijalankan).
+      setRooms([]);
     }
     if (!activityRes.error) setActivity((activityRes.data as ActivityEntry[]) ?? []);
     if (!linkRes.error) setCustomLink((linkRes.data as CustomLink) ?? null);
     setLoading(false);
-  }, [user, buyerPanel]);
+  }, [targetBuyerId, buyerPanel]);
 
   useEffect(() => { loadAll(); }, [loadAll]);
 
@@ -96,20 +137,44 @@ export default function Dashboard() {
   }, [loadAll]);
 
   useEffect(() => {
-    if (!activeRoom) { setTracks([]); return; }
-    loadTracks(activeRoom);
-  }, [activeRoom, loadTracks]);
+    if (!activeRoom) { setPlaylists([]); setTracks([]); return; }
+    loadRoomContent(activeRoom);
+  }, [activeRoom, loadRoomContent]);
+
+  // Buyer yang baru disetujui langsung diminta mengatur nama link radio.
+  useEffect(() => {
+    if (loading || isAdminView || linkPromptDone) return;
+    if (!targetBuyer || targetBuyer.panel !== 'panel1') return;
+    if (customLink || rooms.length === 0) return;
+    setLinkPromptDone(true);
+    setLinkRoomId(rooms[0].id);
+    setShowLinkPrompt(true);
+  }, [loading, isAdminView, linkPromptDone, targetBuyer, customLink, rooms]);
 
   const refreshAll = useCallback(async () => {
     await loadAll();
-    if (activeRoom) await loadTracks(activeRoom);
-  }, [loadAll, loadTracks, activeRoom]);
+    if (activeRoom) await loadRoomContent(activeRoom);
+  }, [loadAll, loadRoomContent, activeRoom]);
 
   const activeRoomData = useMemo(() => rooms.find((r) => r.id === activeRoom) ?? null, [rooms, activeRoom]);
   const totalTracks = useMemo(() => Object.values(trackCounts).reduce((a, b) => a + b, 0), [trackCounts]);
 
+  const activePlaylist = useMemo(
+    () => playlists.find((p) => p.id === activeRoomData?.active_playlist_id) ?? null,
+    [playlists, activeRoomData]
+  );
+  const activeTracks = useMemo(
+    () => (activePlaylist ? tracks.filter((t) => t.playlist_id === activePlaylist.id) : []),
+    [tracks, activePlaylist]
+  );
+  const playlistTrackCount = useCallback(
+    (playlistId: string) => tracks.filter((t) => t.playlist_id === playlistId).length,
+    [tracks]
+  );
+
   const addRoom = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!targetBuyer) return;
     const label = newLabel.trim();
     const rawInput = newRoomId.trim();
     const urlMatch = rawInput.match(/\/rooms?\/(?:room-)?([0-9]+(?:-[0-9]+)?)/i);
@@ -120,14 +185,14 @@ export default function Dashboard() {
     setAdding(true);
 
     const { error: err } = await supabase.from('bot_rooms').insert({
-      buyer_id: user!.id,
+      buyer_id: targetBuyer.id,
       label: label || `room${rooms.length + 1}`,
       imvu_room_id: roomId,
       stream_url: buildStreamUrl(roomId, buyerPanel),
     });
     if (err) {
       setAdding(false);
-      const maxRooms = buyer?.max_rooms ?? MAX_ROOMS;
+      const maxRooms = targetBuyer.max_rooms ?? MAX_ROOMS;
       const msg = err.message || '';
       let reason = msg ? 'Gagal menambah room: ' + msg : 'Gagal menambah room. Coba lagi.';
       if (rooms.length >= maxRooms) {
@@ -141,8 +206,8 @@ export default function Dashboard() {
       return;
     }
     await supabase.from('activity_log').insert({
-      buyer_id: user!.id,
-      actor: buyer?.imvu_id ?? 'buyer',
+      buyer_id: targetBuyer.id,
+      actor,
       message: `Room baru didaftarkan: ${label || `room${rooms.length + 1}`} (${roomId})`,
     });
     setNewLabel(''); setNewRoomId(''); setAddError(''); setShowAddRoom(false); setAdding(false);
@@ -150,15 +215,16 @@ export default function Dashboard() {
   };
 
   const removeRoom = async (room: BotRoom) => {
+    if (!targetBuyer) return;
     const linked = customLink?.room_id === room.id;
     const text = linked
-      ? `Hapus room "${room.label}"? Playlist dan nama link custom kamu juga ikut terhapus, dan nama itu tidak bisa dipakai lagi.`
-      : `Hapus room "${room.label}"? Playlist-nya juga ikut terhapus.`;
+      ? `Hapus room "${room.label}"? Album, lagu, dan nama link custom kamu juga ikut terhapus, dan nama itu tidak bisa dipakai lagi.`
+      : `Hapus room "${room.label}"? Semua album dan lagunya juga ikut terhapus.`;
     if (!window.confirm(text)) return;
     await supabase.from('bot_rooms').delete().eq('id', room.id);
     await supabase.from('activity_log').insert({
-      buyer_id: user!.id,
-      actor: buyer?.imvu_id ?? 'buyer',
+      buyer_id: targetBuyer.id,
+      actor,
       message: `Room dihapus: ${room.label} (${room.imvu_room_id})`,
     });
     if (activeRoom === room.id) setActiveRoom(null);
@@ -170,10 +236,64 @@ export default function Dashboard() {
     loadAll();
   };
 
+  const createAlbum = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeRoom) return;
+    const name = albumInput.replace(/\s+/g, ' ').trim().slice(0, 24);
+    if (!name) return setAlbumError('Nama album wajib diisi (maks 24 karakter).');
+    setAlbumError(''); setCreatingAlbum(true);
+
+    const { data: created, error: err } = await supabase
+      .from('playlists')
+      .insert({ room_id: activeRoom, name })
+      .select('*')
+      .single();
+    if (err || !created) {
+      setCreatingAlbum(false);
+      if (/duplicate key|unique/i.test(err?.message || '')) setAlbumError('Nama album itu sudah ada di room ini.');
+      else if (/does not exist|could not find the table|schema cache/i.test(err?.message || '')) setAlbumError('Tabel album belum ada. Jalankan file SQL migrasi playlists dulu di Supabase.');
+      else if (/row-level security|permission/i.test(err?.message || '')) setAlbumError('Database menolak. Pastikan migrasi playlists sudah dijalankan di Supabase.');
+      else setAlbumError('Gagal membuat album: ' + (err?.message || 'Coba lagi.'));
+      return;
+    }
+
+    // Album baru langsung dipilih supaya bisa langsung ditambah lagu.
+    const playlist = created as Playlist;
+    await supabase.from('bot_rooms').update({ active_playlist_id: playlist.id }).eq('id', activeRoom);
+    if (targetBuyer) {
+      await supabase.from('activity_log').insert({
+        buyer_id: targetBuyer.id, room_id: activeRoom, actor,
+        message: `Album baru dibuat: ${playlist.name} di ${activeRoomData?.label ?? 'room'}.`,
+      });
+    }
+    setAlbumInput(''); setCreatingAlbum(false);
+    await loadAll();
+    await loadRoomContent(activeRoom);
+  };
+
+  const playAlbum = async (playlist: Playlist) => {
+    if (!activeRoom || !targetBuyer) return;
+    await supabase.from('bot_rooms').update({ active_playlist_id: playlist.id }).eq('id', activeRoom);
+    await supabase.from('activity_log').insert({
+      buyer_id: targetBuyer.id, room_id: activeRoom, actor,
+      message: `Album diputar: ${playlist.name} di ${activeRoomData?.label ?? 'room'}.`,
+    });
+    setSongError('');
+    await loadAll();
+    await loadRoomContent(activeRoom);
+  };
+
+  const removeAlbum = async (playlist: Playlist) => {
+    if (!window.confirm(`Hapus album "${playlist.name}" beserta semua lagunya?`)) return;
+    await supabase.from('playlists').delete().eq('id', playlist.id);
+    await loadAll();
+    if (activeRoom) await loadRoomContent(activeRoom);
+  };
+
   const addSong = async (e: React.FormEvent) => {
     e.preventDefault();
     const input = songInput.trim();
-    if (!input || !activeRoom) return;
+    if (!input || !activeRoom || !activePlaylist || !targetBuyer) return;
     setSongError(''); setAddingSong(true);
 
     let title = input;
@@ -186,25 +306,27 @@ export default function Dashboard() {
       url = `yt:${input}`;
     }
 
-    const maxPos = tracks.length > 0 ? Math.max(...tracks.map((t) => t.position)) : -1;
+    const albumTracks = tracks.filter((t) => t.playlist_id === activePlaylist.id);
+    const maxPos = albumTracks.length > 0 ? Math.max(...albumTracks.map((t) => t.position)) : -1;
     const { error: err } = await supabase.from('playlist_tracks').insert({
       room_id: activeRoom,
+      playlist_id: activePlaylist.id,
       title,
       youtube_url: url,
-      added_by: buyer?.imvu_id ?? '',
+      added_by: targetBuyer.imvu_id ?? '',
       position: maxPos + 1,
     });
     setAddingSong(false);
     if (err) return setSongError('Gagal menambah lagu: ' + (err.message || 'Coba lagi.'));
     setSongInput('');
-    await loadTracks(activeRoom);
+    await loadRoomContent(activeRoom);
     const room = rooms.find((r) => r.id === activeRoom);
     if (room) {
       await supabase.from('activity_log').insert({
-        buyer_id: user!.id, room_id: room.id, actor: buyer?.imvu_id ?? 'buyer',
-        message: `Lagu ditambahkan ke ${room.label}: ${title}`,
+        buyer_id: targetBuyer.id, room_id: room.id, actor,
+        message: `Lagu ditambahkan ke ${room.label} / ${activePlaylist.name}: ${title}`,
       });
-      setActivity((prev) => [{ id: `tmp-${Date.now()}`, buyer_id: user!.id, room_id: room.id, actor: 'me', message: `Lagu ditambahkan ke ${room.label}: ${title}`, created_at: new Date().toISOString() }, ...prev]);
+      setActivity((prev) => [{ id: `tmp-${Date.now()}`, buyer_id: targetBuyer.id, room_id: room.id, actor, message: `Lagu ditambahkan ke ${room.label} / ${activePlaylist.name}: ${title}`, created_at: new Date().toISOString() }, ...prev]);
       setTrackCounts((prev) => ({ ...prev, [room.id]: (prev[room.id] ?? 0) + 1 }));
     }
   };
@@ -217,7 +339,9 @@ export default function Dashboard() {
 
   const createName = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeRoom) return;
+    if (!targetBuyer) return;
+    const roomId = linkRoomId || rooms[0]?.id || '';
+    if (!roomId) return setNameError('Tambah room dulu sebelum membuat nama link radio.');
     const name = nameInput.trim().toLowerCase();
     if (!CUSTOM_NAME_RE.test(name) || CUSTOM_NAME_RESERVED.includes(name)) {
       return setNameError('Nama 3-30 karakter: huruf kecil, angka, atau tanda -. Contoh: haise');
@@ -225,8 +349,8 @@ export default function Dashboard() {
     setNameError('');
     setSavingName(true);
     const { error: err } = await supabase.from('custom_links').insert({
-      buyer_id: user!.id,
-      room_id: activeRoom,
+      buyer_id: targetBuyer.id,
+      room_id: roomId,
       name,
       panel: buyerPanel,
     });
@@ -238,12 +362,36 @@ export default function Dashboard() {
       return;
     }
     setNameInput('');
-    const room = rooms.find((r) => r.id === activeRoom);
+    const room = rooms.find((r) => r.id === roomId);
     await supabase.from('activity_log').insert({
-      buyer_id: user!.id, room_id: activeRoom, actor: buyer?.imvu_id ?? 'buyer',
-      message: `Link custom dibuat: ${name}.vellixao.my.id untuk ${room?.label ?? 'room'}.`,
+      buyer_id: targetBuyer.id, room_id: roomId, actor,
+      message: `Nama link radio dibuat: ${name}.vellixao.my.id untuk ${room?.label ?? 'room'}.`,
     });
-    loadAll();
+    setShowLinkPrompt(false);
+    await loadAll();
+  };
+
+  const adminRenameLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!targetBuyer) return;
+    const name = adminLinkInput.trim().toLowerCase();
+    if (!CUSTOM_NAME_RE.test(name) || CUSTOM_NAME_RESERVED.includes(name)) {
+      return setAdminLinkError('Nama 3-30 karakter: huruf kecil, angka, atau tanda -. Contoh: haise');
+    }
+    setAdminLinkError('');
+    setSavingAdminLink(true);
+    const { error: err } = await supabase.rpc('admin_update_custom_link', {
+      p_buyer_id: targetBuyer.id,
+      p_name: name,
+    });
+    setSavingAdminLink(false);
+    if (err) {
+      if (/name taken/i.test(err.message)) setAdminLinkError('Nama itu sudah dipakai buyer lain.');
+      else if (/does not exist/i.test(err.message)) setAdminLinkError('Fungsi admin belum ada. Jalankan migrasi playlists/album & admin tools dulu.');
+      else setAdminLinkError('Gagal mengganti nama: ' + err.message);
+      return;
+    }
+    await loadAll();
   };
 
   const copyText = async (text: string, key: string) => {
@@ -256,13 +404,27 @@ export default function Dashboard() {
     }
   };
 
-  if (!buyer) return <Spinner label="Memuat dashboard..." />;
+  if (!targetBuyer) {
+    if (isAdminView && !loading) {
+      return (
+        <div className="min-h-screen flex items-center justify-center px-5" style={{ background: 'var(--bg)' }}>
+          <div className="card p-8 max-w-sm w-full text-center">
+            <p className="font-display font-bold text-lg mb-2">Buyer tidak ditemukan</p>
+            <a href="/adm" className="btn-primary px-4 py-2.5 text-sm inline-flex">Kembali ke admin</a>
+          </div>
+        </div>
+      );
+    }
+    return <Spinner label="Memuat dashboard..." />;
+  }
   if (loading) return <Spinner label="Memuat room kamu..." />;
 
-  const maxRooms = buyer.max_rooms;
+  const maxRooms = targetBuyer.max_rooms;
   const atLimit = rooms.length >= maxRooms;
   const customRoom = customLink ? rooms.find((r) => r.id === customLink.room_id) ?? null : null;
   const customUrl = customLink ? buildCustomLinkUrl(customLink.name, customRoom?.imvu_room_id) : '';
+  const displayName = targetBuyer.imvu_id || targetBuyer.display_name || 'Panel';
+  const panel1Available = buyerPanel === 'panel1';
 
   return (
     <div className="min-h-screen" style={{ background: 'var(--bg)' }}>
@@ -271,31 +433,57 @@ export default function Dashboard() {
         <div className="max-w-5xl mx-auto px-4 sm:px-5 h-14 sm:h-16 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <VellixMark size={28} />
-            <span className="font-display font-bold tracking-wide text-[15px] sm:text-base">VELLIX</span>
-            <span className="badge hidden sm:inline-flex" style={{ background: 'rgba(45,212,167,0.1)', color: '#2dd4a7' }}>
-              <span className="pulse-dot w-1.5 h-1.5 rounded-full" style={{ background: '#2dd4a7' }} /> {buyer.plan_label}
-            </span>
+            <div className="min-w-0">
+              <span className="block font-display font-bold tracking-wide text-[15px] sm:text-base truncate leading-tight">
+                {displayName}
+              </span>
+              <span className="block text-[10px] uppercase tracking-widest truncate" style={{ color: isAdminView ? '#e0a83a' : 'var(--ink-faint)' }}>
+                {isAdminView ? 'VELLIX • Mode admin' : `VELLIX • ${targetBuyer.plan_label}`}
+              </span>
+            </div>
           </div>
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[12.5px] hidden md:block font-mono-ui truncate" style={{ color: 'var(--ink-dim)' }}>{buyer.imvu_id}</span>
-            <button
-              onClick={signOut}
-              className="btn-ghost px-2.5 h-9 inline-flex items-center gap-1.5 text-[12.5px]"
-              aria-label="Keluar"
-            >
-              <LogOut size={14} /> <span className="hidden sm:inline">Keluar</span>
-            </button>
+            {isAdminView ? (
+              <a
+                href="/adm"
+                className="btn-ghost px-2.5 h-9 inline-flex items-center gap-1.5 text-[12.5px]"
+                aria-label="Kembali ke admin"
+              >
+                <ArrowLeft size={14} /> <span className="hidden sm:inline">Kembali</span>
+              </a>
+            ) : (
+              <>
+                <span className="text-[12.5px] hidden md:block font-mono-ui truncate" style={{ color: 'var(--ink-dim)' }}>{targetBuyer.imvu_id}</span>
+                <button
+                  onClick={signOut}
+                  className="btn-ghost px-2.5 h-9 inline-flex items-center gap-1.5 text-[12.5px]"
+                  aria-label="Keluar"
+                >
+                  <LogOut size={14} /> <span className="hidden sm:inline">Keluar</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>
 
       <PullToRefresh onRefresh={refreshAll}>
         <main className="max-w-5xl mx-auto px-4 sm:px-5 pt-4 sm:pt-7 pb-28">
+          {isAdminView && (
+            <div className="card p-3.5 mb-4 flex items-start gap-2.5" style={{ borderColor: 'rgba(224,168,58,0.4)', background: 'rgba(224,168,58,0.08)' }}>
+              <ShieldCheck size={16} color="#e0a83a" className="shrink-0 mt-0.5" />
+              <p className="text-[12.5px] leading-snug" style={{ color: 'var(--ink-dim)' }}>
+                Mode admin: kamu membuka panel milik <span className="font-mono-ui" style={{ color: '#e0a83a' }}>{targetBuyer.imvu_id || targetBuyer.email}</span>.
+                Semua perubahan tercatat atas nama admin.
+              </p>
+            </div>
+          )}
+
           {/* greeting */}
           <section className="card grid-tex p-4 sm:p-5 mb-4 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-[12px] truncate" style={{ color: 'var(--ink-faint)' }}>
-                Halo, {buyer.display_name || buyer.imvu_id}
+                Panel milik {displayName}
               </p>
               <h1 className="font-display font-semibold text-[16px] sm:text-lg mt-0.5 leading-snug">
                 {rooms.length === 0
@@ -313,8 +501,8 @@ export default function Dashboard() {
             {[
               { label: 'Room aktif', value: `${rooms.length}/${maxRooms}`, icon: Radio },
               { label: 'Lagu playlist', value: String(totalTracks), icon: ListChecks },
-              { label: 'Link custom', value: customLink ? customLink.name : '—', icon: Link2 },
-              { label: 'ID IMVU', value: buyer.imvu_id ?? '—', icon: Activity },
+              { label: 'Nama radio', value: customLink ? customLink.name : '—', icon: Link2 },
+              { label: 'ID IMVU', value: targetBuyer.imvu_id ?? '—', icon: Activity },
             ].map((s) => (
               <div key={s.label} className="card p-3.5 sm:p-4 flex items-start justify-between gap-2 min-w-0">
                 <div className="min-w-0">
@@ -325,6 +513,26 @@ export default function Dashboard() {
               </div>
             ))}
           </section>
+
+          {panel1Available && !customLink && rooms.length > 0 && (
+            <button
+              type="button"
+              onClick={() => { setNameError(''); setLinkRoomId(rooms[0].id); setShowLinkPrompt(true); }}
+              className="card card-hover w-full p-4 mb-6 text-left flex items-center gap-3"
+              style={{ borderColor: 'rgba(45,212,167,0.4)' }}
+            >
+              <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl shrink-0" style={{ background: 'rgba(45,212,167,0.12)' }}>
+                <Link2 size={16} color="#2dd4a7" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-display font-semibold text-[14px]">Atur nama link radio kamu</span>
+                <span className="block text-[12px] mt-0.5" style={{ color: 'var(--ink-faint)' }}>
+                  Belum diatur. Buat nama sekali, lalu pasang link-nya di radio IMVU.
+                </span>
+              </span>
+              <ChevronRight size={17} style={{ color: 'var(--ink-faint)' }} className="shrink-0" />
+            </button>
+          )}
 
           {/* rooms */}
           <section>
@@ -345,7 +553,7 @@ export default function Dashboard() {
               <EmptyState
                 icon={<Radio size={20} />}
                 title="Belum ada room"
-                body="Daftarkan room IMVU pertamamu. Bot akan stay di sana dan memutar playlist yang kamu atur di sini."
+                body="Daftarkan room IMVU pertamamu. Bot akan stay di sana dan memutar album yang kamu atur di sini."
                 action={
                   <button onClick={() => { setAddError(''); setShowAddRoom(true); }} className="btn-primary px-5 py-2.5 text-sm flex items-center gap-1.5">
                     <Plus size={15} /> Tambah room pertama
@@ -358,7 +566,7 @@ export default function Dashboard() {
                   <button
                     key={room.id}
                     type="button"
-                    onClick={() => { setSongError(''); setNameError(''); setActiveRoom(room.id); }}
+                    onClick={() => { setSongError(''); setAlbumError(''); setNameError(''); setAdminLinkError(''); setActiveRoom(room.id); }}
                     className="card card-hover p-4 text-left w-full flex items-center gap-3"
                   >
                     <span
@@ -458,6 +666,54 @@ export default function Dashboard() {
         </form>
       </BottomSheet>
 
+      {/* bottom sheet: atur nama link radio */}
+      <BottomSheet open={showLinkPrompt} onClose={() => setShowLinkPrompt(false)} title="Atur nama link radio">
+        <form onSubmit={createName} className="space-y-4">
+          <p className="text-[13px] leading-relaxed" style={{ color: 'var(--ink-dim)' }}>
+            Buat nama link radio kamu sendiri. Nama ini dipakai di radio IMVU dan <b>tidak bisa diganti</b> setelah dibuat.
+          </p>
+          {rooms.length > 1 && (
+            <div>
+              <label className="block text-[12.5px] mb-1.5" style={{ color: 'var(--ink-dim)' }}>Untuk room</label>
+              <select
+                className="input w-full px-3.5 py-2.5 text-sm"
+                value={linkRoomId}
+                onChange={(e) => setLinkRoomId(e.target.value)}
+              >
+                {rooms.map((r) => (
+                  <option key={r.id} value={r.id}>{r.label} ({r.imvu_room_id})</option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div>
+            <label className="block text-[12.5px] mb-1.5" style={{ color: 'var(--ink-dim)' }}>Nama link</label>
+            <div className="flex items-center input px-3 py-2">
+              <input
+                className="bg-transparent outline-none text-[13px] font-mono-ui min-w-0 flex-1"
+                placeholder="nama-kamu"
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value.toLowerCase())}
+                autoCapitalize="off"
+                autoCorrect="off"
+                autoFocus
+              />
+              <span className="text-[11.5px] font-mono-ui shrink-0 ml-1" style={{ color: 'var(--ink-faint)' }}>.vellixao.my.id</span>
+            </div>
+          </div>
+          {nameError && (
+            <p className="text-[12.5px] px-3 py-2 rounded-lg" style={{ background: 'rgba(224,90,90,0.1)', color: '#e05a5a' }}>{nameError}</p>
+          )}
+          <button type="submit" disabled={savingName || !nameInput.trim()} className="btn-primary w-full px-5 py-2.5 text-sm flex items-center justify-center gap-2">
+            {savingName ? <Loader2 size={15} className="animate-spin" /> : <Link2 size={15} />}
+            {savingName ? 'Menyimpan...' : 'Simpan nama radio'}
+          </button>
+          <p className="text-[11.5px] text-center" style={{ color: 'var(--ink-faint)' }}>
+            3-30 karakter: huruf kecil, angka, atau tanda -. Nama tidak bisa diubah setelah dibuat.
+          </p>
+        </form>
+      </BottomSheet>
+
       {/* bottom sheet: detail room */}
       <BottomSheet open={Boolean(activeRoomData)} onClose={() => setActiveRoom(null)} title={activeRoomData ? activeRoomData.label : 'Room'}>
         {activeRoomData && (
@@ -483,7 +739,7 @@ export default function Dashboard() {
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-[13.5px] font-medium">Playlist otomatis</p>
-                <p className="text-[12px]" style={{ color: 'var(--ink-faint)' }}>Putar playlist saat tidak ada request.</p>
+                <p className="text-[12px]" style={{ color: 'var(--ink-faint)' }}>Putar album yang dipilih saat tidak ada request.</p>
               </div>
               <button
                 type="button"
@@ -500,15 +756,17 @@ export default function Dashboard() {
             <div className="rounded-xl p-3.5" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
               <div className="flex items-center gap-2 mb-2">
                 <Link2 size={14} color="#2dd4a7" />
-                <span className="text-[13px] font-medium">Nama link custom</span>
-                <span className="text-[11px] ml-auto" style={{ color: 'var(--ink-faint)' }}>sekali buat, terkunci</span>
+                <span className="text-[13px] font-medium">Nama link radio</span>
+                <span className="text-[11px] ml-auto" style={{ color: 'var(--ink-faint)' }}>
+                  {isAdminView ? 'admin bisa ubah' : 'sekali buat, terkunci'}
+                </span>
               </div>
-              {buyerPanel === 'panel2' ? (
+              {!panel1Available ? (
                 <p className="text-[12.5px]" style={{ color: 'var(--ink-faint)' }}>
-                  Nama link custom hanya tersedia untuk Panel 1.
+                  Nama link radio hanya tersedia untuk Panel 1.
                 </p>
               ) : customLink ? (
-                <div>
+                <div className="space-y-2.5">
                   <div className="flex items-center gap-2">
                     <p className="text-[12px] font-mono-ui break-all flex-1 leading-relaxed" style={{ color: '#2dd4a7' }}>
                       {customUrl}
@@ -521,89 +779,201 @@ export default function Dashboard() {
                       {copied === 'custom' ? 'Tersalin' : 'Salin'}
                     </button>
                   </div>
-                  <p className="mt-2 text-[12px] flex items-center gap-1.5" style={{ color: 'var(--ink-faint)' }}>
-                    <Lock size={12} /> Nama "{customLink.name}" tidak bisa diganti lagi.
-                    {customRoom && customRoom.id !== activeRoomData.id ? ` Link ini untuk room ${customRoom.label}.` : ''}
-                  </p>
+                  {!isAdminView && (
+                    <p className="text-[12px] flex items-center gap-1.5" style={{ color: 'var(--ink-faint)' }}>
+                      <Lock size={12} /> Nama "{customLink.name}" tidak bisa diganti lagi.
+                      {customRoom && customRoom.id !== activeRoomData.id ? ` Link ini untuk room ${customRoom.label}.` : ''}
+                    </p>
+                  )}
+                  {isAdminView && (
+                    <form onSubmit={adminRenameLink} className="space-y-2">
+                      <div className="flex items-center gap-2">
+                        <div className="flex-1 flex items-center input px-3 py-2 min-w-0">
+                          <input
+                            className="bg-transparent outline-none text-[13px] font-mono-ui min-w-0 flex-1"
+                            placeholder="nama-baru"
+                            value={adminLinkInput}
+                            onChange={(e) => setAdminLinkInput(e.target.value.toLowerCase())}
+                            autoCapitalize="off"
+                            autoCorrect="off"
+                          />
+                          <span className="text-[11.5px] font-mono-ui shrink-0 ml-1" style={{ color: 'var(--ink-faint)' }}>.vellixao.my.id</span>
+                        </div>
+                        <button type="submit" disabled={savingAdminLink || !adminLinkInput.trim()} className="btn-primary px-3.5 py-2 text-[12.5px] shrink-0 inline-flex items-center gap-1.5">
+                          {savingAdminLink ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />} Simpan
+                        </button>
+                      </div>
+                      {adminLinkError && (
+                        <p className="text-[12.5px] px-3 py-2 rounded-lg" style={{ background: 'rgba(224,90,90,0.1)', color: '#e05a5a' }}>{adminLinkError}</p>
+                      )}
+                    </form>
+                  )}
                 </div>
               ) : (
-                <form onSubmit={createName} className="space-y-2.5">
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 flex items-center input px-3 py-2 min-w-0">
-                      <input
-                        className="bg-transparent outline-none text-[13px] font-mono-ui min-w-0 flex-1"
-                        placeholder="nama-kamu"
-                        value={nameInput}
-                        onChange={(e) => setNameInput(e.target.value.toLowerCase())}
-                        autoCapitalize="off"
-                        autoCorrect="off"
-                      />
-                      <span className="text-[11.5px] font-mono-ui shrink-0 ml-1" style={{ color: 'var(--ink-faint)' }}>.vellixao.my.id</span>
-                    </div>
-                    <button type="submit" disabled={savingName || !nameInput.trim()} className="btn-primary px-3.5 py-2 text-[12.5px] shrink-0 inline-flex items-center gap-1.5">
-                      {savingName ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} Buat
-                    </button>
-                  </div>
-                  {nameError && (
-                    <p className="text-[12.5px] px-3 py-2 rounded-lg" style={{ background: 'rgba(224,90,90,0.1)', color: '#e05a5a' }}>{nameError}</p>
-                  )}
-                  <p className="text-[11.5px]" style={{ color: 'var(--ink-faint)' }}>
-                    Link langsung aktif: https://nama.vellixao.my.id/{activeRoomData.imvu_room_id}.mp3. Nama tidak bisa diubah setelah dibuat.
-                  </p>
-                </form>
+                <div className="space-y-2">
+                  <p className="text-[12.5px]" style={{ color: 'var(--ink-faint)' }}>Belum ada nama link radio.</p>
+                  <button
+                    type="button"
+                    onClick={() => { setNameError(''); setLinkRoomId(activeRoomData.id); setShowLinkPrompt(true); }}
+                    className="btn-primary px-3.5 py-2 text-[12.5px] inline-flex items-center gap-1.5"
+                  >
+                    <Link2 size={13} /> Atur nama link radio
+                  </button>
+                </div>
               )}
             </div>
 
-            {/* playlist */}
+            {/* album & lagu */}
             <div>
               <div className="flex items-center justify-between mb-2.5">
                 <h3 className="font-display font-semibold text-[14px] flex items-center gap-2">
-                  <ListMusic size={15} color="#2dd4a7" /> Playlist
+                  <ListMusic size={15} color="#2dd4a7" /> Album / Playlist
                 </h3>
-                <span className="text-[12px]" style={{ color: 'var(--ink-faint)' }}>{tracks.length} lagu</span>
+                <span className="text-[12px]" style={{ color: 'var(--ink-faint)' }}>
+                  {playlists.length} album • {activeTracks.length} lagu
+                </span>
               </div>
-              <form onSubmit={addSong} className="flex gap-2 mb-3">
-                <input
-                  className="input flex-1 min-w-0 px-3.5 py-2.5 text-sm"
-                  placeholder="Judul lagu atau link YouTube"
-                  value={songInput}
-                  onChange={(e) => setSongInput(e.target.value)}
-                />
-                <button type="submit" disabled={addingSong || !songInput.trim()} className="btn-primary px-3.5 py-2.5 text-[13px] flex items-center gap-1.5 shrink-0">
-                  {addingSong ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Tambah
-                </button>
-              </form>
-              {songError && (
-                <p className="text-[12.5px] mb-3 px-3 py-2 rounded-lg" style={{ background: 'rgba(224,90,90,0.1)', color: '#e05a5a' }}>{songError}</p>
-              )}
+
               {tracksLoading ? (
-                <Spinner label="Memuat lagu..." />
-              ) : tracks.length === 0 ? (
-                <p className="text-[13px] py-5 text-center rounded-xl" style={{ color: 'var(--ink-faint)', background: 'var(--bg)' }}>
-                  Playlist kosong. Bot memutar lagu dari sini kalau tidak ada yang request.
-                </p>
+                <Spinner label="Memuat album..." />
+              ) : playlists.length === 0 ? (
+                <div className="rounded-xl p-4 text-center" style={{ background: 'var(--bg)', border: '1px dashed var(--line)' }}>
+                  <Disc3 size={22} color="#2dd4a7" className="mx-auto mb-2 opacity-80" />
+                  <p className="text-[13.5px] font-medium mb-1">Belum ada album</p>
+                  <p className="text-[12.5px] mb-3" style={{ color: 'var(--ink-faint)' }}>
+                    Buat album dulu (misalnya nama kategori musik). Setelah itu baru bisa menambah lagu.
+                  </p>
+                </div>
               ) : (
-                <ul className="space-y-1.5 max-h-72 overflow-y-auto pr-0.5">
-                  {tracks.map((t, i) => (
-                    <li key={t.id} className="flex items-center gap-3 px-3 py-2 rounded-lg" style={{ background: 'var(--bg)' }}>
-                      <span className="font-mono-ui text-[12px] w-5 text-right shrink-0" style={{ color: 'var(--ink-faint)' }}>{i + 1}</span>
-                      <span className="text-[13px] flex-1 truncate">{t.title}</span>
-                      <button
-                        onClick={() => removeSong(t)}
-                        className="p-1.5 rounded shrink-0"
-                        style={{ color: 'var(--ink-faint)' }}
-                        title="Hapus dari playlist"
-                        aria-label={`Hapus ${t.title}`}
+                <ul className="space-y-2 mb-3">
+                  {playlists.map((p) => {
+                    const isActive = activePlaylist?.id === p.id;
+                    const count = playlistTrackCount(p.id);
+                    return (
+                      <li
+                        key={p.id}
+                        className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl"
+                        style={{
+                          background: isActive ? 'rgba(45,212,167,0.1)' : 'var(--bg)',
+                          border: isActive ? '1px solid rgba(45,212,167,0.4)' : '1px solid var(--line)',
+                        }}
                       >
-                        <X size={14} />
-                      </button>
-                    </li>
-                  ))}
+                        <Disc3 size={15} color={isActive ? '#2dd4a7' : 'var(--ink-faint)'} className="shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13.5px] font-medium truncate">{p.name}</p>
+                          <p className="text-[11.5px] font-mono-ui" style={{ color: 'var(--ink-faint)' }}>
+                            {count} lagu{isActive ? ' • sedang diputar' : ''}
+                          </p>
+                        </div>
+                        {!isActive && (
+                          <button
+                            type="button"
+                            onClick={() => playAlbum(p)}
+                            className="btn-primary px-3 py-1.5 text-[12px] inline-flex items-center gap-1.5 shrink-0"
+                            title={`Putar album ${p.name}`}
+                          >
+                            <Play size={12} /> Putar
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => removeAlbum(p)}
+                          className="p-1.5 rounded shrink-0"
+                          style={{ color: 'var(--ink-faint)' }}
+                          title="Hapus album"
+                          aria-label={`Hapus album ${p.name}`}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
+
+              {playlists.length > 0 && (
+                <form onSubmit={createAlbum} className="flex gap-2 mb-3">
+                  <input
+                    className="input flex-1 min-w-0 px-3.5 py-2 text-[13px]"
+                    placeholder="Nama album baru (maks 24 huruf)"
+                    value={albumInput}
+                    onChange={(e) => setAlbumInput(e.target.value)}
+                    maxLength={24}
+                  />
+                  <button type="submit" disabled={creatingAlbum || !albumInput.trim()} className="btn-ghost px-3.5 py-2 text-[12.5px] flex items-center gap-1.5 shrink-0">
+                    {creatingAlbum ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} Album
+                  </button>
+                </form>
+              )}
+              {playlists.length === 0 && (
+                <form onSubmit={createAlbum} className="flex gap-2 mb-3">
+                  <input
+                    className="input flex-1 min-w-0 px-3.5 py-2.5 text-sm"
+                    placeholder="Nama album, contoh: Pop"
+                    value={albumInput}
+                    onChange={(e) => setAlbumInput(e.target.value)}
+                    maxLength={24}
+                  />
+                  <button type="submit" disabled={creatingAlbum || !albumInput.trim()} className="btn-primary px-3.5 py-2.5 text-[13px] flex items-center gap-1.5 shrink-0">
+                    {creatingAlbum ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Buat album
+                  </button>
+                </form>
+              )}
+              {albumError && (
+                <p className="text-[12.5px] mb-3 px-3 py-2 rounded-lg" style={{ background: 'rgba(224,90,90,0.1)', color: '#e05a5a' }}>{albumError}</p>
+              )}
+
+              {playlists.length > 0 && !activePlaylist && (
+                <p className="text-[12.5px] mb-3 px-3 py-2 rounded-lg" style={{ background: 'var(--bg)', color: 'var(--ink-dim)' }}>
+                  Pilih album lalu tekan tombol <b>Putar</b> agar bot memutar album itu.
+                </p>
+              )}
+
+              {activePlaylist && (
+                <>
+                  <form onSubmit={addSong} className="flex gap-2 mb-3">
+                    <input
+                      className="input flex-1 min-w-0 px-3.5 py-2.5 text-sm"
+                      placeholder={`Tambah lagu ke "${activePlaylist.name}"`}
+                      value={songInput}
+                      onChange={(e) => setSongInput(e.target.value)}
+                    />
+                    <button type="submit" disabled={addingSong || !songInput.trim()} className="btn-primary px-3.5 py-2.5 text-[13px] flex items-center gap-1.5 shrink-0">
+                      {addingSong ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Tambah
+                    </button>
+                  </form>
+                  {songError && (
+                    <p className="text-[12.5px] mb-3 px-3 py-2 rounded-lg" style={{ background: 'rgba(224,90,90,0.1)', color: '#e05a5a' }}>{songError}</p>
+                  )}
+                  {activeTracks.length === 0 ? (
+                    <p className="text-[13px] py-5 text-center rounded-xl" style={{ color: 'var(--ink-faint)', background: 'var(--bg)' }}>
+                      Album "{activePlaylist.name}" masih kosong. Tambah lagu di atas.
+                    </p>
+                  ) : (
+                    <ul className="space-y-1.5 max-h-72 overflow-y-auto pr-0.5">
+                      {activeTracks.map((t, i) => (
+                        <li key={t.id} className="flex items-center gap-3 px-3 py-2 rounded-lg" style={{ background: 'var(--bg)' }}>
+                          <span className="font-mono-ui text-[12px] w-5 text-right shrink-0" style={{ color: 'var(--ink-faint)' }}>{i + 1}</span>
+                          <span className="text-[13px] flex-1 truncate">{t.title}</span>
+                          <button
+                            onClick={() => removeSong(t)}
+                            className="p-1.5 rounded shrink-0"
+                            style={{ color: 'var(--ink-faint)' }}
+                            title="Hapus dari album"
+                            aria-label={`Hapus ${t.title}`}
+                          >
+                            <X size={14} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+
               {!activeRoomData.playlist_enabled && (
                 <p className="mt-2.5 text-[12px]" style={{ color: 'var(--ink-faint)' }}>
-                  Playlist sedang OFF. Nyalakan sakelar di atas agar lagu di sini diputar bot.
+                  Playlist sedang OFF. Nyalakan sakelar di atas agar album yang diputar tidak berbunyi.
                 </p>
               )}
             </div>

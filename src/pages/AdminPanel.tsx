@@ -1,8 +1,8 @@
 import { useEffect, useState, useCallback } from 'react';
-import { ShieldCheck, XCircle, Clock, Loader2, Activity, Users, Search, Trash2 } from 'lucide-react';
+import { ShieldCheck, XCircle, Clock, Loader2, Activity, Users, Search, Trash2, ExternalLink, Pencil, Radio, Link2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/lib/auth';
-import type { AdminBuyerRow, AdminActivityRow, BotPanel } from '@/lib/types';
+import type { AdminBuyerRow, AdminActivityRow, AdminSlotRow, BotPanel, CustomLink } from '@/lib/types';
 import { PANEL_LABELS } from '@/lib/supabase';
 import { Spinner, StatusBadge, VellixMark, timeAgo } from '@/components/ui';
 
@@ -10,6 +10,8 @@ export default function AdminPanel() {
   const { user, signOut } = useAuth();
   const [rows, setRows] = useState<AdminBuyerRow[]>([]);
   const [activity, setActivity] = useState<AdminActivityRow[]>([]);
+  const [slots, setSlots] = useState<AdminSlotRow[]>([]);
+  const [links, setLinks] = useState<Record<string, CustomLink>>({});
   const [loading, setLoading] = useState(true);
   const [denied, setDenied] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -17,9 +19,11 @@ export default function AdminPanel() {
   const [search, setSearch] = useState('');
 
   const load = useCallback(async () => {
-    const [buyersRes, activityRes] = await Promise.all([
+    const [buyersRes, activityRes, slotsRes, linksRes] = await Promise.all([
       supabase.rpc('admin_list_buyers'),
       supabase.rpc('admin_all_activity', { p_limit: 80 }),
+      supabase.rpc('admin_list_slots'),
+      supabase.from('custom_links').select('*'),
     ]);
     if (buyersRes.error) {
       if (buyersRes.error.code === '42501' || /permission denied/i.test(buyersRes.error.message)) setDenied(true);
@@ -27,8 +31,36 @@ export default function AdminPanel() {
       setRows((buyersRes.data as AdminBuyerRow[]) ?? []);
     }
     if (!activityRes.error) setActivity((activityRes.data as AdminActivityRow[]) ?? []);
+    if (!slotsRes.error) setSlots((slotsRes.data as AdminSlotRow[]) ?? []);
+    if (!linksRes.error) {
+      const map: Record<string, CustomLink> = {};
+      for (const link of (linksRes.data as CustomLink[]) ?? []) map[link.buyer_id] = link;
+      setLinks(map);
+    }
     setLoading(false);
   }, []);
+
+  const editLinkName = async (row: AdminBuyerRow, current?: string) => {
+    const input = window.prompt('Nama link radio baru (huruf kecil, angka, atau -):', current ?? '');
+    if (input === null) return;
+    const name = input.trim().toLowerCase();
+    if (!name) return;
+    setBusyId(row.id);
+    const { error } = await supabase.rpc('admin_update_custom_link', { p_buyer_id: row.id, p_name: name });
+    if (error) {
+      window.alert(
+        /name taken/i.test(error.message)
+          ? 'Nama itu sudah dipakai buyer lain.'
+          : /invalid name/i.test(error.message)
+            ? 'Nama tidak valid. Pakai 3-30 karakter: huruf kecil, angka, atau tanda -.'
+            : /does not exist/i.test(error.message)
+              ? 'Fungsi admin belum ada. Jalankan migrasi SQL terbaru dulu.'
+              : 'Gagal mengganti nama link: ' + error.message
+      );
+    }
+    setBusyId(null);
+    load();
+  };
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -189,11 +221,55 @@ export default function AdminPanel() {
                         <p className="text-[12.5px] font-mono-ui truncate" style={{ color: 'var(--ink-faint)' }}>
                           {r.email} • ID IMVU: {r.imvu_id ?? '—'} • {r.room_count}/{r.max_rooms} room • {PANEL_LABELS[r.panel ?? 'panel1']}
                         </p>
+                        <p className="text-[12.5px] mt-1 flex items-center gap-1.5 flex-wrap" style={{ color: 'var(--ink-dim)' }}>
+                          <Link2 size={12} color="#2dd4a7" />
+                          {links[r.id] ? (
+                            <span className="font-mono-ui">{links[r.id].name}.vellixao.my.id</span>
+                          ) : (
+                            <span style={{ color: 'var(--ink-faint)' }}>Belum ada nama link radio</span>
+                          )}
+                          {links[r.id] && (
+                            <button
+                              onClick={() => editLinkName(r, links[r.id].name)}
+                              disabled={busyId === r.id}
+                              className="btn-ghost px-2 py-0.5 text-[11.5px] inline-flex items-center gap-1"
+                              title="Ganti nama link radio"
+                            >
+                              <Pencil size={11} /> Ubah nama
+                            </button>
+                          )}
+                        </p>
                         {r.status === 'rejected' && r.rejected_reason && (
                           <p className="text-[12.5px] mt-1" style={{ color: '#e05a5a' }}>Alasan: {r.rejected_reason}</p>
                         )}
+                        {slots.filter((s) => s.buyer_id === r.id).length > 0 && (
+                          <div className="mt-2.5 space-y-1.5">
+                            <p className="text-[11px] uppercase tracking-wide flex items-center gap-1.5" style={{ color: 'var(--ink-faint)' }}>
+                              <Radio size={11} /> Slot room
+                            </p>
+                            {slots.filter((s) => s.buyer_id === r.id).map((s) => (
+                              <div key={s.room_id} className="text-[12px] rounded-lg px-2.5 py-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+                                <span className="font-medium">{s.label || 'room'}</span>
+                                <span className="font-mono-ui" style={{ color: 'var(--ink-faint)' }}>{s.imvu_room_id}</span>
+                                <span className="ml-auto" style={{ color: s.playlist_enabled ? '#2dd4a7' : 'var(--ink-faint)' }}>
+                                  {s.playlist_enabled ? 'ON' : 'OFF'}
+                                </span>
+                                <span className="w-full text-[11.5px]" style={{ color: 'var(--ink-faint)' }}>
+                                  Album aktif: {s.active_playlist || '—'} • {s.album_count} album • {s.track_count} lagu
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                       <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                        <a
+                          href={`/app?buyer=${r.id}`}
+                          className="btn-ghost px-2.5 py-1.5 text-[12px] inline-flex items-center gap-1.5"
+                          title="Masuk ke panel buyer ini"
+                        >
+                          <ExternalLink size={13} /> Buka panel
+                        </a>
                         <select
                           value={r.panel ?? 'panel1'}
                           onChange={(e) => changePanel(r, e.target.value as BotPanel)}
