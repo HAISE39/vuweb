@@ -38,7 +38,7 @@ export function buildStreamUrl(imvuRoomId: string, panel: 'panel1' | 'panel2' = 
 // Subdomain link custom (!cl). Sama dengan bot: <nama>.vellixao.my.id
 export const CUSTOM_LINK_DOMAIN = 'vellixao.my.id';
 export const CUSTOM_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/;
-export const CUSTOM_NAME_RESERVED = ['stream', 'www', 'api', 'admin', 'mail'];
+export const CUSTOM_NAME_RESERVED = ['stream', 'www', 'web', 'api', 'admin', 'mail'];
 
 export function buildCustomLinkUrl(name: string, imvuRoomId?: string | null) {
   const path = imvuRoomId ? `/${imvuRoomId.trim()}.mp3` : '/stream';
