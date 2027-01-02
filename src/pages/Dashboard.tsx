@@ -1,8 +1,9 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
   Plus, Trash2, Radio, ListMusic, LogOut, Copy, Check, Activity, X, Loader2,
-  Link2, ChevronRight, Lock, RefreshCw, ListChecks, Play, ArrowLeft, ShieldCheck, Disc3, Search, Music2,
+  Link2, ChevronRight, Lock, RefreshCw, ListChecks, Play, ArrowLeft, ShieldCheck, Disc3, Search, Music2, Bell,
 } from 'lucide-react';
+import { getImvuRoomMedia, getImvuUserMedia, type ImvuRoomMedia, type ImvuUserMedia } from '@/lib/imvuMedia';
 import {
   searchYouTube, fetchYouTubePreview, youtubeIdFromText, formatDuration, formatViews, type YtVideo,
 } from '@/lib/youtubeSearch';
@@ -69,6 +70,12 @@ export default function Dashboard() {
 
   const [copied, setCopied] = useState<string | null>(null);
 
+  const [roomMedia, setRoomMedia] = useState<Record<string, ImvuRoomMedia | null>>({});
+  const [profileMedia, setProfileMedia] = useState<ImvuUserMedia | null>(null);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [seenAt, setSeenAt] = useState(0);
+
   const targetBuyer = isAdminView ? viewBuyer : buyer;
   const targetBuyerId = targetBuyer?.id ?? null;
   const buyerPanel = targetBuyer?.panel ?? 'panel1';
@@ -85,6 +92,41 @@ export default function Dashboard() {
   useEffect(() => {
     if (customLink) setAdminLinkInput(customLink.name);
   }, [customLink]);
+
+  // Gambar room IMVU (diambil sekali per room).
+  const requestedRoomMedia = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    for (const r of rooms) {
+      const key = `${r.id}:${r.imvu_room_id}`;
+      if (requestedRoomMedia.current.has(key)) continue;
+      requestedRoomMedia.current.add(key);
+      getImvuRoomMedia(r.imvu_room_id).then((media) => {
+        setRoomMedia((prev) => ({ ...prev, [r.id]: media }));
+      });
+    }
+  }, [rooms]);
+
+  // Foto profil IMVU real-time milik buyer.
+  useEffect(() => {
+    const imvuId = targetBuyer?.imvu_id;
+    setProfileMedia(null);
+    if (!imvuId) return;
+    let cancelled = false;
+    getImvuUserMedia(imvuId).then((media) => {
+      if (!cancelled) setProfileMedia(media);
+    });
+    return () => { cancelled = true; };
+  }, [targetBuyer?.imvu_id]);
+
+  // Waktu notifikasi terakhir dibaca (disimpan di browser per buyer).
+  useEffect(() => {
+    if (!targetBuyerId) { setSeenAt(0); return; }
+    try {
+      setSeenAt(Number(localStorage.getItem(`vellix_notif_seen_${targetBuyerId}`) || 0) || 0);
+    } catch {
+      setSeenAt(0);
+    }
+  }, [targetBuyerId]);
 
   const loadRoomContent = useCallback(async (roomId: string | null) => {
     if (!roomId) { setPlaylists([]); setTracks([]); return; }
@@ -165,7 +207,25 @@ export default function Dashboard() {
   }, [loadAll, loadRoomContent, activeRoom]);
 
   const activeRoomData = useMemo(() => rooms.find((r) => r.id === activeRoom) ?? null, [rooms, activeRoom]);
+  const activeRoomMedia = activeRoomData ? roomMedia[activeRoomData.id] ?? null : null;
   const totalTracks = useMemo(() => Object.values(trackCounts).reduce((a, b) => a + b, 0), [trackCounts]);
+  const unreadCount = useMemo(
+    () => activity.filter((a) => new Date(a.created_at).getTime() > seenAt).length,
+    [activity, seenAt]
+  );
+
+  const openNotifications = () => {
+    setNotifOpen(true);
+    const now = Date.now();
+    setSeenAt(now);
+    if (targetBuyerId) {
+      try {
+        localStorage.setItem(`vellix_notif_seen_${targetBuyerId}`, String(now));
+      } catch {
+        // penyimpanan browser tidak tersedia
+      }
+    }
+  };
 
   const activePlaylist = useMemo(
     () => playlists.find((p) => p.id === activeRoomData?.active_playlist_id) ?? null,
@@ -513,6 +573,39 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={openNotifications}
+              className="relative btn-ghost w-9 h-9 inline-flex items-center justify-center shrink-0"
+              aria-label="Notifikasi"
+              title="Notifikasi"
+            >
+              <Bell size={16} />
+              {unreadCount > 0 && (
+                <span
+                  className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full text-[10px] font-bold flex items-center justify-center"
+                  style={{ background: '#3b9cff', color: '#04182e' }}
+                >
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setProfileOpen(true)}
+              className="rounded-full overflow-hidden shrink-0 inline-flex items-center justify-center"
+              style={{ width: 34, height: 34, background: 'var(--bg-hover)', border: '1px solid var(--line-strong)' }}
+              aria-label="Buka profil"
+              title="Profil"
+            >
+              {profileMedia?.image ? (
+                <img src={profileMedia.image} alt={displayName} className="w-full h-full object-cover" />
+              ) : (
+                <span className="text-[11.5px] font-semibold" style={{ color: 'var(--ink-dim)' }}>
+                  {displayName.slice(0, 2).toUpperCase()}
+                </span>
+              )}
+            </button>
             {isAdminView ? (
               <a
                 href="/adm"
@@ -523,7 +616,7 @@ export default function Dashboard() {
               </a>
             ) : (
               <>
-                <span className="text-[12.5px] hidden md:block font-mono-ui truncate" style={{ color: 'var(--ink-dim)' }}>{targetBuyer.imvu_id}</span>
+                <span className="text-[12.5px] hidden lg:block font-mono-ui truncate" style={{ color: 'var(--ink-dim)' }}>{targetBuyer.imvu_id}</span>
                 <button
                   onClick={signOut}
                   className="btn-ghost px-2.5 h-9 inline-flex items-center gap-1.5 text-[12.5px]"
@@ -632,7 +725,9 @@ export default function Dashboard() {
               />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {rooms.map((room) => (
+                {rooms.map((room) => {
+                  const media = roomMedia[room.id];
+                  return (
                   <button
                     key={room.id}
                     type="button"
@@ -640,10 +735,14 @@ export default function Dashboard() {
                     className="card card-hover p-4 text-left w-full flex items-center gap-3"
                   >
                     <span
-                      className="inline-flex items-center justify-center w-10 h-10 rounded-xl shrink-0"
-                      style={{ background: room.playlist_enabled ? 'rgba(59,156,255,0.12)' : 'var(--bg-hover)' }}
+                      className="inline-flex items-center justify-center w-14 h-14 sm:w-16 sm:h-16 rounded-xl shrink-0 overflow-hidden"
+                      style={{ background: room.playlist_enabled ? 'rgba(59,156,255,0.12)' : 'var(--bg-hover)', border: '1px solid var(--line)' }}
                     >
-                      <Radio size={17} color={room.playlist_enabled ? '#3b9cff' : 'var(--ink-faint)'} />
+                      {media?.image ? (
+                        <img src={media.image} alt={media.name || room.label} className="w-full h-full object-cover" loading="lazy" />
+                      ) : (
+                        <Radio size={18} color={room.playlist_enabled ? '#3b9cff' : 'var(--ink-faint)'} />
+                      )}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-2">
@@ -652,36 +751,18 @@ export default function Dashboard() {
                           {room.playlist_enabled ? 'ON' : 'OFF'}
                         </span>
                       </span>
+                      {media?.name && (
+                        <span className="block text-[12px] truncate mt-0.5" style={{ color: 'var(--ink-dim)' }}>{media.name}</span>
+                      )}
                       <span className="block text-[12px] font-mono-ui truncate mt-0.5" style={{ color: 'var(--ink-faint)' }}>
                         {room.imvu_room_id} • {trackCounts[room.id] ?? 0} lagu
                       </span>
                     </span>
                     <ChevronRight size={17} style={{ color: 'var(--ink-faint)' }} className="shrink-0" />
                   </button>
-                ))}
+                  );
+                })}
               </div>
-            )}
-          </section>
-
-          {/* activity */}
-          <section className="mt-8">
-            <h2 className="font-display font-semibold text-[15px] sm:text-base flex items-center gap-2 mb-3">
-              <Activity size={17} color="#3b9cff" /> Aktivitas terakhir
-            </h2>
-            {activity.length === 0 ? (
-              <p className="text-[13px] card p-5" style={{ color: 'var(--ink-faint)' }}>Belum ada aktivitas tercatat.</p>
-            ) : (
-              <ul className="card p-4 sm:p-5 space-y-0">
-                {activity.map((a, i) => (
-                  <li key={a.id} className="relative pl-6 pb-4 last:pb-0" style={{ borderLeft: i < activity.length - 1 ? '1px solid var(--line)' : 'none', marginLeft: 6 }}>
-                    <span className="absolute w-2 h-2 rounded-full" style={{ background: a.actor === 'admin' ? '#e0a83a' : '#3b9cff', left: -4.5, top: 5 }} />
-                    <p className="text-[13px] leading-snug">{a.message}</p>
-                    <p className="text-[11.5px] mt-0.5 font-mono-ui" style={{ color: 'var(--ink-faint)' }}>
-                      {a.actor} • {timeAgo(a.created_at)}
-                    </p>
-                  </li>
-                ))}
-              </ul>
             )}
           </section>
         </main>
@@ -784,10 +865,106 @@ export default function Dashboard() {
         </form>
       </BottomSheet>
 
+      {/* bottom sheet: notifikasi */}
+      <BottomSheet open={notifOpen} onClose={() => setNotifOpen(false)} title="Notifikasi">
+        {activity.length === 0 ? (
+          <p className="text-[13px] text-center py-6" style={{ color: 'var(--ink-faint)' }}>Belum ada notifikasi.</p>
+        ) : (
+          <ul className="space-y-0">
+            {activity.map((a, i) => (
+              <li key={a.id} className="relative pl-6 pb-4 last:pb-0" style={{ borderLeft: i < activity.length - 1 ? '1px solid var(--line)' : 'none', marginLeft: 6 }}>
+                <span className="absolute w-2 h-2 rounded-full" style={{ background: a.actor === 'admin' ? '#e0a83a' : '#3b9cff', left: -4.5, top: 5 }} />
+                <p className="text-[13px] leading-snug">{a.message}</p>
+                <p className="text-[11.5px] mt-0.5 font-mono-ui" style={{ color: 'var(--ink-faint)' }}>
+                  {a.actor} • {timeAgo(a.created_at)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </BottomSheet>
+
+      {/* bottom sheet: profil */}
+      <BottomSheet open={profileOpen} onClose={() => setProfileOpen(false)} title="Profil">
+        <div className="space-y-5">
+          <div className="flex flex-col items-center text-center gap-3">
+            <span
+              className="rounded-full overflow-hidden inline-flex items-center justify-center shrink-0"
+              style={{ width: 96, height: 96, background: 'var(--bg-hover)', border: '2px solid rgba(59,156,255,0.45)' }}
+            >
+              {profileMedia?.image ? (
+                <img src={profileMedia.image} alt={displayName} className="w-full h-full object-cover" />
+              ) : (
+                <span className="font-display font-bold text-2xl" style={{ color: 'var(--ink-dim)' }}>
+                  {displayName.slice(0, 2).toUpperCase()}
+                </span>
+              )}
+            </span>
+            <div className="min-w-0">
+              <p className="font-display font-semibold text-lg truncate">{profileMedia?.displayName || displayName}</p>
+              <p className="text-[12.5px] font-mono-ui" style={{ color: 'var(--ink-dim)' }}>@{targetBuyer.imvu_id || '—'}</p>
+            </div>
+            {profileMedia && (
+              <span
+                className="badge"
+                style={profileMedia.online
+                  ? { background: 'rgba(59,156,255,0.12)', color: '#3b9cff' }
+                  : { background: 'var(--bg)', color: 'var(--ink-faint)', border: '1px solid var(--line)' }}
+              >
+                <span className="pulse-dot w-1.5 h-1.5 rounded-full" style={{ background: profileMedia.online ? '#3b9cff' : 'var(--ink-faint)' }} />
+                {profileMedia.online ? 'Online di IMVU' : 'Offline di IMVU'}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            {[
+              { label: 'ID IMVU', value: targetBuyer.imvu_id || '—' },
+              { label: 'Email Google', value: targetBuyer.email || '—' },
+              { label: 'Panel', value: buyerPanel === 'panel2' ? 'Panel 2' : 'Panel 1' },
+              { label: 'Paket', value: targetBuyer.plan_label || '—' },
+              { label: 'Room dipakai', value: `${rooms.length}/${maxRooms}` },
+              { label: 'Nama radio', value: customLink ? customLink.name : '—' },
+            ].map((item) => (
+              <div key={item.label} className="rounded-xl p-3 min-w-0" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+                <p className="text-[10.5px] uppercase tracking-wide mb-0.5" style={{ color: 'var(--ink-faint)' }}>{item.label}</p>
+                <p className="text-[12.5px] font-mono-ui truncate">{item.value}</p>
+              </div>
+            ))}
+          </div>
+
+          {!isAdminView && (
+            <button
+              onClick={signOut}
+              className="btn-ghost w-full px-4 py-2.5 text-[13px] flex items-center justify-center gap-2"
+              style={{ color: '#e05a5a' }}
+            >
+              <LogOut size={14} /> Keluar
+            </button>
+          )}
+        </div>
+      </BottomSheet>
+
       {/* bottom sheet: detail room */}
       <BottomSheet open={Boolean(activeRoomData)} onClose={() => setActiveRoom(null)} title={activeRoomData ? activeRoomData.label : 'Room'}>
         {activeRoomData && (
           <div className="space-y-5">
+            {/* foto room + info singkat */}
+            {activeRoomMedia?.image && (
+              <div className="relative rounded-xl overflow-hidden h-32 sm:h-40" style={{ border: '1px solid var(--line)' }}>
+                <img src={activeRoomMedia.image} alt={activeRoomMedia.name || activeRoomData.label} className="w-full h-full object-cover" />
+                <div className="absolute inset-0" style={{ background: 'linear-gradient(to top, rgba(9,12,17,0.88), rgba(9,12,17,0.05) 65%)' }} />
+                <div className="absolute bottom-2.5 left-3 right-3">
+                  <p className="font-display font-semibold text-[15px] truncate">{activeRoomMedia.name || activeRoomData.label}</p>
+                  <p className="text-[11.5px] font-mono-ui" style={{ color: 'var(--ink-dim)' }}>
+                    {activeRoomData.imvu_room_id}
+                    {activeRoomMedia.capacity > 0 ? ` • ${activeRoomMedia.occupancy}/${activeRoomMedia.capacity} orang` : ''}
+                    {activeRoomMedia.owner ? ` • owner ${activeRoomMedia.owner}` : ''}
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* stream link */}
             <div className="rounded-xl p-3.5" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
               <div className="flex items-center justify-between gap-2 mb-2">
