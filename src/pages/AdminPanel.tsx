@@ -117,7 +117,13 @@ export default function AdminPanel() {
       p_status: status,
       p_reason: reason,
     });
-    if (error) window.alert('Gagal memperbarui status: ' + error.message);
+    if (error) {
+      window.alert(
+        /column .*panel.* does not exist/i.test(error.message)
+          ? 'Kolom panel belum ada di database. Jalankan file SQL migrasi 20270102120000_fix_buyers_panel_column.sql di Supabase SQL Editor.'
+          : 'Gagal memperbarui status: ' + error.message
+      );
+    }
     setBusyId(null);
     load();
   };
