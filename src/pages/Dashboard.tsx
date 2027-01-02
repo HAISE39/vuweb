@@ -1,8 +1,11 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   Plus, Trash2, Radio, ListMusic, LogOut, Copy, Check, Activity, X, Loader2,
-  Link2, ChevronRight, Lock, RefreshCw, ListChecks, Play, ArrowLeft, ShieldCheck, Disc3,
+  Link2, ChevronRight, Lock, RefreshCw, ListChecks, Play, ArrowLeft, ShieldCheck, Disc3, Search, Music2,
 } from 'lucide-react';
+import {
+  searchYouTube, fetchYouTubePreview, youtubeIdFromText, formatDuration, formatViews, type YtVideo,
+} from '@/lib/youtubeSearch';
 import { useAuth } from '@/lib/auth';
 import {
   supabase, MAX_ROOMS, buildStreamUrl, buildCustomLinkUrl, CUSTOM_NAME_RE, CUSTOM_NAME_RESERVED, ADMIN_EMAIL,
@@ -43,6 +46,11 @@ export default function Dashboard() {
   const [songInput, setSongInput] = useState('');
   const [songError, setSongError] = useState('');
   const [addingSong, setAddingSong] = useState(false);
+  const [addTargetId, setAddTargetId] = useState('');
+  const [ytResults, setYtResults] = useState<YtVideo[]>([]);
+  const [ytPreview, setYtPreview] = useState<YtVideo | null>(null);
+  const [ytSearching, setYtSearching] = useState(false);
+  const [ytError, setYtError] = useState('');
 
   const [albumInput, setAlbumInput] = useState('');
   const [albumError, setAlbumError] = useState('');
@@ -172,6 +180,58 @@ export default function Dashboard() {
     [tracks]
   );
 
+  // Album tujuan untuk lagu baru. Default: album yang sedang diputar.
+  const addTarget = useMemo(
+    () => playlists.find((p) => p.id === addTargetId) ?? activePlaylist ?? playlists[0] ?? null,
+    [playlists, addTargetId, activePlaylist]
+  );
+  const addTargetTracks = useMemo(
+    () => (addTarget ? tracks.filter((t) => t.playlist_id === addTarget.id) : []),
+    [tracks, addTarget]
+  );
+
+  // Pencarian YouTube real-time saat mengetik (judul) atau tempel link.
+  useEffect(() => {
+    const q = songInput.trim();
+    setSongError('');
+    if (!q) {
+      setYtResults([]); setYtPreview(null); setYtError(''); setYtSearching(false);
+      return;
+    }
+    const videoId = youtubeIdFromText(q);
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (cancelled) return;
+      setYtSearching(true);
+      setYtError('');
+      if (videoId) {
+        setYtResults([]);
+        const v = await fetchYouTubePreview(videoId);
+        if (cancelled) return;
+        setYtPreview(v);
+        setYtSearching(false);
+        return;
+      }
+      setYtPreview(null);
+      if (q.length < 2 || /^https?:\/\//i.test(q)) {
+        setYtResults([]); setYtSearching(false);
+        return;
+      }
+      try {
+        const res = await searchYouTube(q);
+        if (cancelled) return;
+        setYtResults(res);
+        if (res.length === 0) setYtError('Lagu tidak ditemukan. Coba kata lain, atau tempel link YouTube.');
+      } catch {
+        if (cancelled) return;
+        setYtResults([]);
+        setYtError('Pencarian YouTube sedang tidak tersedia. Tempel link YouTube, atau tekan Tambah untuk menambah sebagai judul.');
+      }
+      if (!cancelled) setYtSearching(false);
+    }, videoId ? 150 : 500);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [songInput]);
+
   const addRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!targetBuyer) return;
@@ -290,27 +350,15 @@ export default function Dashboard() {
     if (activeRoom) await loadRoomContent(activeRoom);
   };
 
-  const addSong = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const input = songInput.trim();
-    if (!input || !activeRoom || !activePlaylist || !targetBuyer) return;
+  const insertTrack = async (title: string, url: string) => {
+    if (!activeRoom || !addTarget || !targetBuyer) return;
     setSongError(''); setAddingSong(true);
 
-    let title = input;
-    let url = input;
-    const ytMatch = input.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]{11})/);
-    if (ytMatch) {
-      title = `YouTube: ${ytMatch[1]}`;
-    } else if (!/^https?:\/\//.test(input)) {
-      title = input;
-      url = `yt:${input}`;
-    }
-
-    const albumTracks = tracks.filter((t) => t.playlist_id === activePlaylist.id);
+    const albumTracks = tracks.filter((t) => t.playlist_id === addTarget.id);
     const maxPos = albumTracks.length > 0 ? Math.max(...albumTracks.map((t) => t.position)) : -1;
     const { error: err } = await supabase.from('playlist_tracks').insert({
       room_id: activeRoom,
-      playlist_id: activePlaylist.id,
+      playlist_id: addTarget.id,
       title,
       youtube_url: url,
       added_by: targetBuyer.imvu_id ?? '',
@@ -319,16 +367,38 @@ export default function Dashboard() {
     setAddingSong(false);
     if (err) return setSongError('Gagal menambah lagu: ' + (err.message || 'Coba lagi.'));
     setSongInput('');
+    setYtResults([]);
+    setYtPreview(null);
+    setYtError('');
     await loadRoomContent(activeRoom);
     const room = rooms.find((r) => r.id === activeRoom);
     if (room) {
       await supabase.from('activity_log').insert({
         buyer_id: targetBuyer.id, room_id: room.id, actor,
-        message: `Lagu ditambahkan ke ${room.label} / ${activePlaylist.name}: ${title}`,
+        message: `Lagu ditambahkan ke ${room.label} / ${addTarget.name}: ${title}`,
       });
-      setActivity((prev) => [{ id: `tmp-${Date.now()}`, buyer_id: targetBuyer.id, room_id: room.id, actor, message: `Lagu ditambahkan ke ${room.label} / ${activePlaylist.name}: ${title}`, created_at: new Date().toISOString() }, ...prev]);
+      setActivity((prev) => [{ id: `tmp-${Date.now()}`, buyer_id: targetBuyer.id, room_id: room.id, actor, message: `Lagu ditambahkan ke ${room.label} / ${addTarget.name}: ${title}`, created_at: new Date().toISOString() }, ...prev]);
       setTrackCounts((prev) => ({ ...prev, [room.id]: (prev[room.id] ?? 0) + 1 }));
     }
+  };
+
+  const addSong = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const input = songInput.trim();
+    if (!input) return;
+    const videoId = youtubeIdFromText(input);
+    if (videoId) {
+      const v = ytPreview && ytPreview.id === videoId ? ytPreview : null;
+      await insertTrack(v ? v.title : `YouTube: ${videoId}`, `https://www.youtube.com/watch?v=${videoId}`);
+    } else if (/^https?:\/\//i.test(input)) {
+      await insertTrack(input, input);
+    } else {
+      await insertTrack(input, `yt:${input}`);
+    }
+  };
+
+  const addYouTubeVideo = async (v: YtVideo) => {
+    await insertTrack(v.title, v.url);
   };
 
   const removeSong = async (track: PlaylistTrack) => {
@@ -929,25 +999,127 @@ export default function Dashboard() {
                 </p>
               )}
 
-              {activePlaylist && (
+              {playlists.length > 0 && addTarget && (
                 <>
-                  <form onSubmit={addSong} className="flex gap-2 mb-3">
-                    <input
-                      className="input flex-1 min-w-0 px-3.5 py-2.5 text-sm"
-                      placeholder={`Tambah lagu ke "${activePlaylist.name}"`}
-                      value={songInput}
-                      onChange={(e) => setSongInput(e.target.value)}
-                    />
-                    <button type="submit" disabled={addingSong || !songInput.trim()} className="btn-primary px-3.5 py-2.5 text-[13px] flex items-center gap-1.5 shrink-0">
-                      {addingSong ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Tambah
-                    </button>
+                  <div className="flex items-center gap-2 mb-2">
+                    <Music2 size={14} color="#2dd4a7" className="shrink-0" />
+                    <label htmlFor="album-tujuan" className="text-[12.5px] shrink-0" style={{ color: 'var(--ink-dim)' }}>Tambah lagu ke album</label>
+                    <select
+                      id="album-tujuan"
+                      className="input flex-1 min-w-0 px-2.5 py-1.5 text-[12.5px]"
+                      value={addTarget.id}
+                      onChange={(e) => setAddTargetId(e.target.value)}
+                    >
+                      {playlists.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}{activePlaylist?.id === p.id ? ' (sedang diputar)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <form onSubmit={addSong} className="mb-3">
+                    <div className="flex gap-2">
+                      <div className="relative flex-1 min-w-0">
+                        <Search size={15} style={{ color: 'var(--ink-faint)', position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)' }} />
+                        <input
+                          className="input w-full pl-9 pr-3 py-2.5 text-sm"
+                          placeholder="Cari judul lagu atau tempel link YouTube"
+                          value={songInput}
+                          onChange={(e) => setSongInput(e.target.value)}
+                          autoCapitalize="off"
+                          autoCorrect="off"
+                        />
+                      </div>
+                      <button type="submit" disabled={addingSong || !songInput.trim()} className="btn-ghost px-3 py-2.5 text-[12.5px] flex items-center gap-1.5 shrink-0" title="Tambah langsung sebagai teks/link">
+                        {addingSong ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Tambah
+                      </button>
+                    </div>
                   </form>
                   {songError && (
                     <p className="text-[12.5px] mb-3 px-3 py-2 rounded-lg" style={{ background: 'rgba(224,90,90,0.1)', color: '#e05a5a' }}>{songError}</p>
                   )}
+
+                  {/* hasil pencarian YouTube */}
+                  {ytSearching && (
+                    <div className="flex items-center gap-2 text-[12.5px] mb-3 px-1" style={{ color: 'var(--ink-faint)' }}>
+                      <Loader2 size={13} className="animate-spin" /> Mencari di YouTube...
+                    </div>
+                  )}
+                  {!ytSearching && ytError && (
+                    <p className="text-[12px] mb-3 px-3 py-2 rounded-lg" style={{ background: 'var(--bg)', color: 'var(--ink-dim)' }}>{ytError}</p>
+                  )}
+                  {ytPreview && (
+                    <div className="rounded-xl p-2.5 mb-3" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+                      <p className="text-[11.5px] mb-2" style={{ color: 'var(--ink-faint)' }}>Link YouTube terdeteksi</p>
+                      <div className="flex items-center gap-3">
+                        <div className="relative w-[104px] h-[58px] rounded-lg overflow-hidden shrink-0" style={{ background: '#000' }}>
+                          <img src={ytPreview.thumbnail} alt={ytPreview.title} className="w-full h-full object-cover" loading="lazy" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13px] font-medium line-clamp-2 leading-snug">{ytPreview.title}</p>
+                          <p className="text-[11.5px] truncate mt-0.5" style={{ color: 'var(--ink-faint)' }}>{ytPreview.uploader}</p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={addingSong}
+                          onClick={() => addYouTubeVideo(ytPreview)}
+                          className="btn-primary px-3 py-1.5 text-[12px] inline-flex items-center gap-1 shrink-0"
+                        >
+                          {addingSong ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />} Tambah
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {!ytSearching && ytResults.length > 0 && (
+                    <div className="rounded-xl mb-3 overflow-hidden" style={{ background: 'var(--bg)', border: '1px solid var(--line)' }}>
+                      <p className="text-[11.5px] px-3 pt-2.5 pb-1.5" style={{ color: 'var(--ink-faint)' }}>Hasil YouTube — pilih lagu untuk masuk ke album "{addTarget.name}"</p>
+                      <ul className="max-h-[420px] overflow-y-auto">
+                        {ytResults.map((v) => {
+                          const already = addTargetTracks.some((t) => t.youtube_url === v.url);
+                          return (
+                            <li key={v.id}>
+                              <button
+                                type="button"
+                                disabled={addingSong}
+                                onClick={() => addYouTubeVideo(v)}
+                                className="w-full flex items-start gap-3 px-2.5 py-2 text-left transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-60"
+                                title={already ? 'Sudah ada di album ini' : `Tambah ke ${addTarget.name}`}
+                              >
+                                <div className="relative w-[112px] h-[63px] rounded-lg overflow-hidden shrink-0" style={{ background: '#000' }}>
+                                  <img src={v.thumbnail} alt={v.title} className="w-full h-full object-cover" loading="lazy" />
+                                  {v.duration > 0 && (
+                                    <span className="absolute bottom-1 right-1 px-1 rounded text-[10px] font-mono-ui" style={{ background: 'rgba(0,0,0,0.82)', color: '#fff' }}>
+                                      {formatDuration(v.duration)}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-[13px] font-medium leading-snug line-clamp-2">{v.title}</p>
+                                  <p className="text-[11.5px] truncate mt-0.5" style={{ color: 'var(--ink-dim)' }}>{v.uploader}</p>
+                                  {v.views > 0 && (
+                                    <p className="text-[11px] truncate" style={{ color: 'var(--ink-faint)' }}>{formatViews(v.views)}</p>
+                                  )}
+                                </div>
+                                <span
+                                  className="shrink-0 mt-1 px-2 py-1 rounded-md text-[11px] inline-flex items-center gap-1"
+                                  style={already
+                                    ? { background: 'rgba(45,212,167,0.12)', color: '#2dd4a7' }
+                                    : { background: 'rgba(255,255,255,0.05)', color: 'var(--ink-dim)', border: '1px solid var(--line-strong)' }}
+                                >
+                                  {already ? <><Check size={11} /> Ada</> : <><Plus size={11} /> Pilih</>}
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  )}
+
                   {activeTracks.length === 0 ? (
                     <p className="text-[13px] py-5 text-center rounded-xl" style={{ color: 'var(--ink-faint)', background: 'var(--bg)' }}>
-                      Album "{activePlaylist.name}" masih kosong. Tambah lagu di atas.
+                      Album "{addTarget.name}" masih kosong. Cari lagu di atas untuk menambah.
                     </p>
                   ) : (
                     <ul className="space-y-1.5 max-h-72 overflow-y-auto pr-0.5">
